@@ -1,4 +1,4 @@
-// Package core is MyDouyin's headless core for the Android TV app: the seven
+// Package core is MyDouyin's headless core for the Android TV app: the eight
 // modes' pure-Go clients behind an authenticated HTTP/WebSocket API on
 // 127.0.0.1, the loopback media proxy, the phone's web remote on the LAN,
 // and the paired desktop companion. docs/tv-core-contract.md is its API.

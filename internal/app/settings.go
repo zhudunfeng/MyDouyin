@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"douyin/internal/dy"
+	"douyin/internal/huangguo"
 	"douyin/internal/yt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -45,6 +46,8 @@ type settings struct {
 	AutoUpdate     bool     `json:"autoUpdate"`
 	Theme          string   `json:"theme,omitempty"` // "", "light", or "dark"
 	Mode           string   `json:"mode,omitempty"`
+	HuangguoURL string `json:"huangguoURL,omitempty"` // 黄果当前线路。
+	HuangguoRoutes []huangguo.Route `json:"huangguoRoutes,omitempty"` // 黄果可配置候选线路。
 	HGDirect       *bool    `json:"hgDirect,omitempty"`
 	HGSignerURL    string   `json:"hgSignerURL,omitempty"`
 	HGSignerToken  string   `json:"hgSignerToken,omitempty"`
@@ -107,6 +110,7 @@ func (s settings) equal(other settings) bool {
 		s.AutoUpdate == other.AutoUpdate &&
 		s.Theme == other.Theme &&
 		s.Mode == other.Mode &&
+		s.HuangguoURL == other.HuangguoURL && slices.Equal(s.HuangguoRoutes, other.HuangguoRoutes) &&
 		d1 == d2 &&
 		s.HGSignerURL == other.HGSignerURL &&
 		s.HGSignerToken == other.HGSignerToken &&
@@ -168,6 +172,7 @@ func (a *app) loadSettings(file string) {
 	a.setDanmakuBlock(s.DanmakuBlock)
 	a.orbit.theme = s.Theme
 	a.mode = parseAppMode(s.Mode)
+	a.huangguoURL, a.huangguoRoutes = s.HuangguoURL, slices.Clone(s.HuangguoRoutes)
 	a.hgDirect = hgDirect
 	a.hgSignerURL = strings.TrimSpace(s.HGSignerURL)
 	a.hgSignerToken = strings.TrimSpace(s.HGSignerToken)
@@ -248,6 +253,7 @@ func (a *app) current() settings {
 		AutoUpdate:     a.upd.auto,
 		Theme:          a.orbit.theme,
 		Mode:           a.mode.String(),
+		HuangguoURL: a.huangguoURL, HuangguoRoutes: slices.Clone(a.huangguoRoutes),
 		HGDirect:       &hgDirect,
 		HGSignerURL:    strings.TrimSpace(a.hgSignerURL),
 		HGSignerToken:  strings.TrimSpace(a.hgSignerToken),
@@ -365,9 +371,10 @@ const (
 	settingsKeys
 	settingsAccount
 	settingsUpdate
+	settingsHuangguo // 黄果线路配置页。
 )
 
-var settingsPageNames = [...]string{"播放", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新"}
+var settingsPageNames = [...]string{"播放", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新", "黄果短剧"}
 
 // openSettings opens the settings on page p rather than the mode's own.
 func (a *app) openSettings(p settingsPage) {
@@ -380,6 +387,8 @@ func (a *app) openSettings(p settingsPage) {
 func (a *app) settingsDialog(c *ui.Context) {
 	if a.settingsOpen && !a.settingsWasOpen {
 		switch a.mode {
+		case modeHuangguo:
+			a.settingsPage = settingsHuangguo
 		case modeHongguo:
 			a.settingsPage = settingsHongguo
 		case modeTVBox:
@@ -728,6 +737,8 @@ func (a *app) settingsBody(c *ui.Context) {
 				field("hgSignerToken", &a.hgSignerTokenBox, &a.hgSignerToken, "Token", "红果签名服务 Token")
 			})
 		})
+	case settingsHuangguo:
+		a.huangguoSettings(c, group, row)
 	case settingsTV:
 		a.tvSettings(c, group, row)
 	case settingsKeys:

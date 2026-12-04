@@ -1481,6 +1481,7 @@ func (a *app) hgTick(hp *hgPlayer, at, dur time.Duration) {
 }
 
 func (a *app) hgLoadDanmaku(hp *hgPlayer, ep hg.Episode, startMs int64, cursor string) {
+	if a.mode == modeHuangguo { return } // 上游解析器未提供黄果弹幕协议。
 	h := a.hg
 	if h == nil || h.svc == nil || hp == nil || hp.dmLoading || ep.ID == "" {
 		return
@@ -2294,6 +2295,7 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 				{idx: hgDrawerTabDanmaku, key: "danmaku", label: dmLabel},
 			}
 			for _, tb := range tabs {
+				if a.mode == modeHuangguo && tb.idx != hgDrawerTabEpisodes { continue }
 				on := hp.drawerTab == tb.idx
 				b := ui.ButtonBase(c.Key("hg-dtab:" + tb.key)).Column().Gap(4).AlignItems(ui.Center).FocusRing(false).Label(tb.label)
 				b.Children(func() {
@@ -2334,6 +2336,8 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 			a.hgDanmakuDrawerBody(c, hp)
 			return
 		}
+
+		if a.mode == modeHuangguo { a.huangguoRoutePicker(c) }
 
 		// Multi-season pills
 		if len(hp.seasons) > 1 {

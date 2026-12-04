@@ -709,7 +709,7 @@ func (a *app) hgLoadHotSearch() {
 		hot, err := svc.HotSearch(ctx)
 		cancel()
 		a.post(func() {
-			if a.hg != h {
+			if !a.ownsDrama(h) {
 				return
 			}
 			h.hotLoading = false
@@ -743,7 +743,7 @@ func (a *app) hgSuggest() {
 	go func() {
 		time.Sleep(delay)
 		a.post(func() {
-			if a.hg != h || seq != h.sugSeq {
+			if !a.ownsDrama(h) || seq != h.sugSeq {
 				return
 			}
 			go func() {
@@ -754,7 +754,7 @@ func (a *app) hgSuggest() {
 					return
 				}
 				a.post(func() {
-					if a.hg != h || seq != h.sugSeq {
+					if !a.ownsDrama(h) || seq != h.sugSeq {
 						return
 					}
 					h.sugs, h.sugFor = ws, q
@@ -828,7 +828,7 @@ func (a *app) hgLoadSearch(p *hgPage) {
 		defer cancel()
 		page, err := svc.Search(ctx, s.query, cursor, filter)
 		a.post(func() {
-			if a.hg != h || s.ctx.Err() != nil {
+			if !a.ownsDrama(h) || s.ctx.Err() != nil {
 				return
 			}
 			l.loading = false
@@ -902,7 +902,7 @@ func (a *app) hgLoadRank(reset bool) {
 		page, err := svc.ShortRank(ctx, content, board, cursor)
 		cancel()
 		a.post(func() {
-			if a.hg != h || h.rankGen != gen {
+			if !a.ownsDrama(h) || h.rankGen != gen {
 				return
 			}
 			h.rankLoading = false
@@ -997,7 +997,7 @@ func (a *app) hgLoadFilterPanel(genre string) {
 		rows, err := svc.ShortFilterPanel(ctx, genre)
 		cancel()
 		a.post(func() {
-			if a.hg != h || h.filterPanelGen != gen {
+			if !a.ownsDrama(h) || h.filterPanelGen != gen {
 				return
 			}
 			h.filterPanelLoading = false
@@ -1272,7 +1272,7 @@ func (a *app) hgPrefetchDetailTargetEpisode(p *hgPage) {
 			warmURL, warm = hgStartPrewarm(pb, quality, svc.MediaClient())
 		}
 		a.post(func() {
-			if a.hg != h || p.prefetchGen != gen || p.prefetchEpID != epID {
+			if !a.ownsDrama(h) || p.prefetchGen != gen || p.prefetchEpID != epID {
 				warm.Close()
 				return
 			}

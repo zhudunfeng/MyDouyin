@@ -20,7 +20,9 @@ func (a *app) hubEnsure(src hub.Source) {
 	case hub.TikTok:
 		a.ensureTikTokClient()
 	case hub.Hongguo:
-		a.ensureHG()
+		a.ensureDramaSource(modeHongguo)
+	case hub.Huangguo:
+		a.ensureDramaSource(modeHuangguo)
 	case hub.Bili:
 		a.ensureBili()
 	case hub.YouTube:
@@ -42,8 +44,8 @@ func (a *app) hubProviders() []hub.Provider {
 	if a.tt != nil {
 		ps = append(ps, ttHubProvider{a: a})
 	}
-	if a.hg != nil && a.hg.svc != nil {
-		ps = append(ps, hgHubProvider{a: a, h: a.hg})
+	for _, h := range a.dramaStates() {
+		if h != nil && h.svc != nil { ps = append(ps, hgHubProvider{a:a,h:h}) }
 	}
 	if a.bili != nil && a.bili.svc != nil {
 		ps = append(ps, biliHubProvider{a: a, b: a.bili})
@@ -148,7 +150,7 @@ type hgHubProvider struct {
 	h *hgApp
 }
 
-func (p hgHubProvider) Source() hub.Source { return hub.Hongguo }
+func (p hgHubProvider) Source() hub.Source { return p.h.hubSource() }
 
 func (p hgHubProvider) Recent(context.Context) ([]hub.Item, error) {
 	if p.h.hist == nil {
@@ -157,7 +159,9 @@ func (p hgHubProvider) Recent(context.Context) ([]hub.Item, error) {
 	entries := p.h.hist.Recent()
 	out := make([]hub.Item, 0, len(entries))
 	for _, e := range entries {
-		out = append(out, hgHubItem(e))
+		item := hgHubItem(e)
+		item.Source = p.Source()
+		out = append(out, item)
 	}
 	return out, nil
 }
@@ -187,7 +191,7 @@ func (p hgHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 			continue
 		}
 		out = append(out, hub.Item{
-			Source: hub.Hongguo,
+			Source: p.Source(),
 			ID:     s.ID,
 			Title:  s.Title,
 			Author: strings.Join(s.Actors, " "),

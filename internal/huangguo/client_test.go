@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -315,5 +316,23 @@ func TestPlaybackClientSnapshotSurvivesPrefetch(t *testing.T) {
 	resp.Body.Close()
 	if got := f.requests[len(f.requests)-1].Header.Get("x-cdn-auth"); got != "fixture-auth" {
 		t.Fatalf("旧预取分集认证=%s", got)
+	}
+}
+
+// TestSanitizeMediaErrors 验证标准库错误包装和任意媒体诊断不会暴露签名信息。
+func TestSanitizeMediaErrors(t *testing.T) {
+	upstream := &url.Error{Op: "Get", URL: "https://cdn.example.test/a.m3u8?sig=PRIVATE", Err: errors.New("x-cdn-auth=SECRET socket failed")}
+	err := SanitizeError(upstream)
+	if err == nil || strings.Contains(err.Error(), "PRIVATE") || strings.Contains(err.Error(), "SECRET") || strings.Contains(err.Error(), "https://") {
+		t.Fatalf("诊断泄漏：%v", err)
+	}
+	if !errors.Is(err, upstream) {
+		t.Fatal("安全错误丢失可识别原因")
+	}
+	if got := SanitizeError(&url.Error{URL: "https://cdn.example.test/?sig=PRIVATE", Err: context.Canceled}); got != context.Canceled {
+		t.Fatalf("取消=%v", got)
+	}
+	if SanitizeError(nil) != nil {
+		t.Fatal("空错误被转为非空")
 	}
 }

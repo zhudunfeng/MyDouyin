@@ -48,6 +48,8 @@ func (a *app) recordItem(it hub.Item) {
 // currentHubSource is the hub source the active mode stands for.
 func (a *app) currentHubSource() hub.Source {
 	switch a.mode {
+	case modeHuangguo:
+		return hub.Huangguo
 	case modeHongguo:
 		return hub.Hongguo
 	case modeTikTok:
@@ -78,7 +80,7 @@ func (a *app) hgRecordWatch(series hg.Series, ep hg.Episode, pos, dur time.Durat
 		dur = ep.Duration
 	}
 	a.recordItem(hub.Item{
-		Source: hub.Hongguo, ID: series.ID, Episode: ep.Index,
+		Source: a.currentHubSource(), ID: series.ID, Episode: ep.Index,
 		Title: series.Title, Cover: series.CoverURL,
 		Duration: dur, Progress: pos,
 	})
@@ -217,7 +219,7 @@ type hubUIState struct {
 // the user just deleted from history while paused.
 func (a *app) hubCheckpointActive() {
 	switch a.mode {
-	case modeHongguo:
+	case modeHongguo, modeHuangguo:
 		if a.hg != nil && a.hg.player != nil && !a.hg.player.paused {
 			a.hgCheckpoint(true)
 		}
@@ -386,10 +388,8 @@ func (a *app) retryHubSearch(src hub.Source) {
 // referer and client, so the hub borrows the mode's.
 func (a *app) hubImages(src hub.Source) *images {
 	switch src {
-	case hub.Hongguo:
-		if a.hg != nil {
-			return a.hg.img
-		}
+	case hub.Hongguo, hub.Huangguo:
+		if h := a.dramaForSource(src); h != nil { return h.img }
 	case hub.Bili:
 		if a.bili != nil {
 			return a.bili.img
@@ -452,8 +452,8 @@ func (a *app) hubOpenItem(it hub.Item) {
 		if tt := a.ensureTikTokClient(); tt != nil {
 			a.openVideoByID(it.ID, tt.Video)
 		}
-	case hub.Hongguo:
-		a.switchMode(modeHongguo)
+	case hub.Hongguo, hub.Huangguo:
+		a.switchMode(onOff(it.Source == hub.Huangguo, modeHuangguo, modeHongguo))
 		a.hgOpenPlayer(hg.Series{ID: it.ID, Title: it.Title, CoverURL: it.Cover}, nil, 0)
 	case hub.Bili:
 		a.switchMode(modeBili)
@@ -493,8 +493,8 @@ func (a *app) hubOpenNative(src hub.Source, q string) {
 		a.switchMode(modeTikTok)
 		a.query = q
 		a.search(q)
-	case hub.Hongguo:
-		a.switchMode(modeHongguo)
+	case hub.Hongguo, hub.Huangguo:
+		a.switchMode(onOff(src == hub.Huangguo, modeHuangguo, modeHongguo))
 		a.hgSearch(q)
 	case hub.Bili:
 		a.switchMode(modeBili)
@@ -897,11 +897,13 @@ const (
 )
 
 func hubPortrait(src hub.Source) bool {
-	return src == hub.Douyin || src == hub.TikTok || src == hub.Hongguo || src == hub.Renren || src == hub.TVBox
+	return src == hub.Douyin || src == hub.TikTok || src == hub.Hongguo || src == hub.Huangguo || src == hub.Renren || src == hub.TVBox
 }
 
 func hubSourceColor(src hub.Source) ui.Color {
 	switch src {
+	case hub.Huangguo:
+		return huangguoAccent
 	case hub.Hongguo:
 		return hongguoAccent
 	case hub.TikTok:

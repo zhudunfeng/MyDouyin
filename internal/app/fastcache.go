@@ -14,6 +14,7 @@ import (
 
 	"douyin/internal/dy"
 	"douyin/internal/hg"
+	"douyin/internal/hub"
 )
 
 const (
@@ -126,6 +127,7 @@ func (a *app) saveOrbitCache() {
 // loadHGDiscoverCache seeds a MyHongguo discover channel from disk so the
 // first open shows cards immediately while refreshing live data in the background.
 func (a *app) loadHGDiscoverCache(h *hgApp, channel string) {
+	if h != nil && h.source == hub.Huangguo { return } // 黄果不读取红果磁盘快照。
 	if channel == "" {
 		channel = hgDiscoverChannels[0]
 	}
@@ -153,6 +155,7 @@ func (a *app) loadHGDiscoverCache(h *hgApp, channel string) {
 }
 
 func (a *app) saveHGDiscoverCache(channel string, items []hg.Series) {
+	if a.mode == modeHuangguo { return } // 黄果元数据仅留内存。
 	path := a.hgDiscoverCachePath(channel)
 	if path == "" || len(items) == 0 {
 		return

@@ -122,6 +122,7 @@ func (a *app) hgDock(c *ui.Context, h *hgApp, winH float32) {
 		}
 		ui.Box(c.Key("hg-div-hist")).Height(1).Margin(2, 10).Background(pal.hairline)
 		for _, it := range items {
+			if a.mode == modeHuangguo && (it.root == hgRootRank || it.root == hgRootNew) { continue }
 			on := h.root == it.root
 			b := ui.ButtonBase(c.Key("hg-dock:" + it.key)).Row().Height(dockItemH).PaddingX(11).
 				Gap(10).Radius(14).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(it.label)
@@ -455,7 +456,7 @@ func (a *app) hgErrorBanner(c *ui.Context, key string, info hg.ErrorInfo, onRetr
 func (a *app) hgDiscoverView(c *ui.Context, h *hgApp) {
 	ui.Row(c.Key("hg-disc-tabs")).Height(42).PaddingX(24).Gap(24).AlignItems(ui.Center).Children(func() {
 		for _, ch := range hgDiscoverChannels {
-			if a.hgUnderlineTab(c, "disc:"+ch, ch, h.discChannel == ch) {
+			if a.hgUnderlineTab(c, "disc:"+ch, a.dramaChannelLabel(ch), h.discChannel == ch) {
 				a.hgSelectDiscoverChannel(ch)
 			}
 		}

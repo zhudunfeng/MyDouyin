@@ -23,10 +23,10 @@ type fakeHuangguo struct {
 }
 
 // episodeClientHuangguo 为不同分集提供独立的媒体请求头。
-type episodeClientHuangguo struct { fakeHG } // 复用本地目录测试数据。
+type episodeClientHuangguo struct{ fakeHG } // 复用本地目录测试数据。
 
 // episodeHeaderTransport 记录一个分集不可变的鉴权上下文。
-type episodeHeaderTransport struct { episode string } // 当前分集标识。
+type episodeHeaderTransport struct{ episode string } // 当前分集标识。
 
 // RoundTrip 将当前分集请求头传给真实的本地 CDN。
 func (tr episodeHeaderTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -43,14 +43,19 @@ func (f *episodeClientHuangguo) PlaybackClient(episode string) *http.Client {
 // TestHuangguoPlaybackUsesEpisodeMediaClient 验证预解析下一集不会让当前集丢失专属请求头。
 func TestHuangguoPlaybackUsesEpisodeMediaClient(t *testing.T) {
 	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Test-Episode") != "e2" { http.Error(w, "分集凭据不匹配", http.StatusForbidden); return }
+		if r.Header.Get("X-Test-Episode") != "e2" {
+			http.Error(w, "分集凭据不匹配", http.StatusForbidden)
+			return
+		}
 		http.ServeContent(w, r, "v.mp4", time.Time{}, strings.NewReader("EPISODE-2"))
 	}))
 	t.Cleanup(cdn.Close)
 	swap(t, &newHuangguoService, func(huangguo.Config) (hg.Service, error) { return &episodeClientHuangguo{fakeHG{cdn: cdn.URL}}, nil })
 	c := startCore(t, Config{})
 	_, body := playAndFetch(t, c, PlayRequest{Source: ModeHuangguo, ID: "s1", EpisodeIndex: 1})
-	if body != "EPISODE-2" { t.Fatalf("播放内容=%q", body) }
+	if body != "EPISODE-2" {
+		t.Fatalf("播放内容=%q", body)
+	}
 }
 
 // CurrentURL 返回选中的线路。

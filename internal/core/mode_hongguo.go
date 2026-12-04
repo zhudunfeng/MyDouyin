@@ -490,6 +490,11 @@ func adaptFirstDur(ds ...time.Duration) time.Duration {
 // track each rendition in turn as split DASH (CENC-decrypted, bridged to
 // HLS), else the best single stream with its decrypt key.
 func (h *hongguoMode) openStream(ctx context.Context, scope *PlayScope, pb hg.Playback, quality string, key []byte, out *PlaySession) (hg.Stream, error) {
+	client := h.svc.MediaClient()
+	// 黄果 CDN 凭据按分集冻结，避免下一集预解析覆盖当前集请求头。
+	if scoped, ok := h.svc.(interface{ PlaybackClient(string) *http.Client }); ok {
+		client = scoped.PlaybackClient(pb.EpisodeID)
+	}
 	ordered := hg.OrderedStreams(pb, quality, hgPreferH264)
 	if len(ordered) == 0 {
 		return hg.Stream{}, ErrUpstream(errors.New("没有可用的播放流地址"))
@@ -511,7 +516,7 @@ func (h *hongguoMode) openStream(ctx context.Context, scope *PlayScope, pb hg.Pl
 			if i < len(ordered)-1 {
 				actx, cancel = context.WithTimeout(ctx, hgAttemptTimeout)
 			}
-			u, err := scope.Stream(actx, video[0], media.StreamOptions{Client: h.svc.MediaClient(), DASH: src}, true)
+			u, err := scope.Stream(actx, video[0], media.StreamOptions{Client: client, DASH: src}, true)
 			cancel()
 			if err == nil {
 				out.StreamURL, out.StreamType = u, "hls"
@@ -528,7 +533,7 @@ func (h *hongguoMode) openStream(ctx context.Context, scope *PlayScope, pb hg.Pl
 	if len(cands) == 0 {
 		return hg.Stream{}, ErrUpstream(errors.New("没有可用的播放流地址"))
 	}
-	u, err := scope.Stream(ctx, cands[0], media.StreamOptions{Client: h.svc.MediaClient(), DecryptKey: key}, true)
+	u, err := scope.Stream(ctx, cands[0], media.StreamOptions{Client: client, DecryptKey: key}, true)
 	if err != nil {
 		return hg.Stream{}, err
 	}

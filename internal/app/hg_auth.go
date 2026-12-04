@@ -10,6 +10,7 @@ import (
 
 // hgAccountCapsule is the top-right 登录 pill, or the signed-in account's.
 func (a *app) hgAccountCapsule(c *ui.Context, nameW float32) {
+	if a.mode == modeHuangguo { a.huangguoRoutePicker(c); return }
 	h := a.hg
 	if a.hgAccount() == nil {
 		return

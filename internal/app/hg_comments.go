@@ -116,6 +116,7 @@ func (f *hgCommentFeed) isSeries() bool {
 }
 
 func (a *app) hgLoadCommentFeed(f *hgCommentFeed, reset bool) {
+	if a.mode == modeHuangguo { return } // 不发出未经上游确认的评论请求。
 	h := a.hg
 	if h == nil || h.svc == nil || f == nil || f.seriesID == "" {
 		return

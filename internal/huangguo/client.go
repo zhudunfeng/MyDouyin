@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +22,11 @@ import (
 
 // ErrUnsupported 表示 UAV 公开协议没有提供该能力，调用方可隐藏相应控件。
 var ErrUnsupported = errors.New("黄果公开解析暂不支持此功能")
+
+var (
+	runtimeURL    = regexp.MustCompile(`(?i)https?://[^\s"'<>\)\]]+`)                                                        // 包括签名查询的完整诊断 URL。
+	runtimeSecret = regexp.MustCompile(`(?i)(x-cdn-auth|x-cdn-app|auth_key|authorization|token|sig)\s*[:=]\s*[^\s"'<>\),]+`) // 诊断中禁止显示的临时凭据。
+)
 
 // Error 为每种失败保留独立错误码，禁止将签名地址或凭据拼入错误。
 type Error struct {
@@ -34,6 +40,26 @@ func (e *Error) Error() string { return e.Code + "：" + e.Message }
 
 // Unwrap 暴露可识别原因。
 func (e *Error) Unwrap() error { return e.Cause }
+
+// SanitizeError 在黄果播放日志与界面边界隐藏签名地址和凭据，保留原始可识别错误链。
+func SanitizeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return context.DeadlineExceeded
+	}
+	var typed *Error
+	if errors.As(err, &typed) {
+		return typed
+	}
+	message := runtimeURL.ReplaceAllString(err.Error(), "[媒体地址已隐藏]")
+	message = runtimeSecret.ReplaceAllString(message, "[临时凭据已隐藏]")
+	return &Error{Code: "HG_PLAYBACK_RUNTIME", Message: cleanText(message), Cause: err}
+}
 
 // failure 创建固定错误码对应的安全错误。
 func failure(code, message string) error { return &Error{Code: code, Message: message} }
