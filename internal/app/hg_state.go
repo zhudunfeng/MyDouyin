@@ -198,11 +198,11 @@ type hgPage struct {
 // hgApp holds lazily initialized MyHongguo state, caches, and services.
 type hgApp struct {
 	source hub.Source // 内容来源，零值兼容红果测试。
-	svc  hg.Service
-	hist *hg.HistoryStore
-	cfg  hg.Config
-	err  string
-	img  *images
+	svc    hg.Service
+	hist   *hg.HistoryStore
+	cfg    hg.Config
+	err    string
+	img    *images
 
 	root  hgRootKind
 	stack []*hgPage
@@ -313,7 +313,9 @@ func (h *hgApp) initImages(a *app) {
 		return svc.Image(ctx, rawURL)
 	}, a.post)
 	h.img.cacheDir = a.coverCacheDir()
-	if h.source == hub.Huangguo { h.img.cacheDir = filepath.Join(huangguoRuntimeDir(), "covers") }
+	if h.source == hub.Huangguo {
+		h.img.cacheDir = filepath.Join(huangguoRuntimeDir(), "covers")
+	}
 	if a.win != nil {
 		h.img.releasePixels = true
 	}
@@ -629,7 +631,7 @@ func (a *app) hgSelectDiscoverChannel(ch string) {
 }
 
 func (a *app) hgPrefetchDiscoverCovers(h *hgApp, channel string) {
-	if !a.isDramaMode() || h == nil || h.img == nil {
+	if !a.isDramaMode() || a.hg != h || h == nil || h.img == nil {
 		return
 	}
 	l := h.discoverList(channel)
@@ -691,7 +693,9 @@ func (a *app) hgLoadDiscover(channel string, reset bool) {
 			l.hasMore = page.HasMore && nextCursor != "" && nextCursor != cursor
 			l.cursor = nextCursor
 			a.hgPrefetchDiscoverCovers(h, channel)
-			a.saveHGDiscoverCache(channel, l.items)
+			if h.hubSource() == hub.Hongguo {
+				a.saveHGDiscoverCache(channel, l.items)
+			}
 			a.onHGOrbitChannelLoaded(h, channel)
 		})
 	}()

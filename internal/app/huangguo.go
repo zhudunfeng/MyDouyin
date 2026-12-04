@@ -220,6 +220,7 @@ func (a *app) huangguoSwitchRoute(raw string) error {
 		h.closeStackPrefetch()
 		if hp := h.player; hp != nil {
 			if ep, ok := hp.currentEpisode(); ok {
+				hp.routePaused = hp.paused
 				pos := hp.currentPos()
 				if pos <= 0 {
 					pos = hp.resume

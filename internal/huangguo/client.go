@@ -356,7 +356,10 @@ func (c *Client) request(ctx context.Context, method, path string, maxBytes int6
 
 // RefreshRoutes 只读取已配置入口的 HTTPS 根地址锚点，不执行脚本或猜测接口。
 func (c *Client) RefreshRoutes(ctx context.Context) ([]Route, error) {
-	routes := c.Routes()
+	c.mu.RLock()
+	routes := slices.Clone(c.routes)
+	current, revision := c.current, c.revision
+	c.mu.RUnlock()
 	seen := map[string]bool{}
 	for _, r := range routes {
 		seen[r.URL] = true
@@ -400,9 +403,17 @@ func (c *Client) RefreshRoutes(ctx context.Context) ([]Route, error) {
 		}
 		return c.Routes(), failure("HG_ROUTE_DISCOVERY_EMPTY", "发布入口未提供可解析的 HTTPS 地址，已保留现有配置")
 	}
-	if err := c.SetRoutes(routes, c.CurrentURL()); err != nil {
-		return nil, err
+	// 发现结果只能应用到启动时的配置代次，避免覆盖用户刚保存的新线路。
+	c.mu.Lock()
+	if revision != c.revision {
+		c.mu.Unlock()
+		return nil, failure("HG_ROUTE_CHANGED", "链路配置已变化，请重新操作")
 	}
+	c.routes, c.current = routes, current
+	c.pages = make(map[string]cachedDetail)
+	c.credentials = nil
+	c.revision++
+	c.mu.Unlock()
 	log.Printf("黄果：已从配置的发布入口发现 %d 条链路", added)
 	return c.Routes(), nil
 }
@@ -422,6 +433,18 @@ func (c *Client) PlaybackClient(episodeID string) *http.Client {
 	c.mu.RUnlock()
 	client := *c.media
 	client.Transport = &mediaTransport{credentials: credentials, base: c.media.Transport}
+	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 6 {
+			return failure("HG_MEDIA_REDIRECT_LIMIT", "媒体重定向超过安全上限")
+		}
+		if !publicURL(req.URL) {
+			return failure("HG_MEDIA_REDIRECT_URL", "媒体重定向目标不是公网 HTTPS 地址")
+		}
+		for _, header := range []string{"Cookie", "Authorization", "x-cdn-auth", "x-cdn-app", "Referer", "Origin"} {
+			req.Header.Del(header)
+		}
+		return nil
+	}
 	return &client
 }
 

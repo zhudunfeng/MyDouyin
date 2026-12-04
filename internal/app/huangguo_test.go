@@ -103,6 +103,8 @@ func TestHuangguoRouteSwitchRetainsEpisodePosition(t *testing.T) {
 	waitUntil(t, a, tt, "黄果起播", func() bool { return a.hg.player.pl.vp != nil && !a.hg.player.loading })
 	hp := a.hg.player
 	hp.pl.vp.(*fakeHGVideoPlayer).setPos(42 * time.Second)
+	hp.paused = true
+	hp.pauseMedia()
 	if err := a.huangguoSwitchRoute("https://two.example"); err != nil {
 		t.Fatal(err)
 	}
@@ -112,5 +114,8 @@ func TestHuangguoRouteSwitchRetainsEpisodePosition(t *testing.T) {
 	mu.Unlock()
 	if n < 2 || hp.epIdx != 1 || svc.current != "https://two.example" || hp.resume != 42*time.Second && hp.at() != 42*time.Second {
 		t.Fatalf("切线未保留位置: opens=%d ep=%d resume=%v at=%v", n, hp.epIdx, hp.resume, hp.at())
+	}
+	if !hp.paused || hp.pl.vp.Playing() {
+		t.Fatal("切换线路后丢失暂停状态")
 	}
 }

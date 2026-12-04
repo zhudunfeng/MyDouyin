@@ -20,6 +20,7 @@ type fixtureTransport struct {
 	mu       sync.Mutex                        // 保护请求记录。
 	requests []*http.Request                   // 已发送的请求副本。
 	respond  func(*http.Request) (int, string) // 按 URL 提供公开协议夹具。
+	headers  func(*http.Request) http.Header   // 按请求补充重定向等响应头。
 }
 
 // RoundTrip 记录请求并返回受控响应。
@@ -28,7 +29,13 @@ func (f *fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.requests = append(f.requests, r.Clone(r.Context()))
 	f.mu.Unlock()
 	status, body := f.respond(r)
-	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"text/html"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	headers := http.Header{"Content-Type": {"text/html"}}
+	if f.headers != nil {
+		for k, values := range f.headers(r) {
+			headers[k] = values
+		}
+	}
+	return &http.Response{StatusCode: status, Header: headers, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }
 
 // fixtureClient 创建不触网的黄果客户端。
@@ -418,5 +425,58 @@ func TestRefreshDoesNotOverwriteNewSettings(t *testing.T) {
 	}
 	if len(c.Routes()) != len(routes) {
 		t.Fatalf("用户新配置被覆盖：%+v", c.Routes())
+	}
+}
+
+// TestMediaRedirectRecomputesHeaders 验证公开媒体跳转重算认证头，私网跳转在发送前被拒绝。
+func TestMediaRedirectRecomputesHeaders(t *testing.T) {
+	for _, target := range []string{"https://other.example.test/result.m3u8", "https://127.0.0.1/result.m3u8"} {
+		t.Run(target, func(t *testing.T) {
+			f := &fixtureTransport{respond: func(r *http.Request) (int, string) {
+				if strings.HasPrefix(r.URL.Path, "/video/") {
+					return 200, detailFixture("https://cdn.example.test/show/index.m3u8")
+				}
+				if r.URL.Host == "cdn.example.test" {
+					return 302, ""
+				}
+				return 200, "#EXTM3U\n"
+			}, headers: func(r *http.Request) http.Header {
+				if r.URL.Host == "cdn.example.test" {
+					return http.Header{"Location": {target}}
+				}
+				return nil
+			}}
+			c := fixtureClient(t, f)
+			if _, err := c.ResolvePlayback(context.Background(), "42:1"); err != nil {
+				t.Fatal(err)
+			}
+			r, _ := http.NewRequest("GET", "https://cdn.example.test/show/index.m3u8", nil)
+			resp, err := c.PlaybackClient("42:1").Do(r)
+			if strings.Contains(target, "127.0.0.1") {
+				if err == nil {
+					if resp != nil {
+						resp.Body.Close()
+					}
+					t.Fatal("私网媒体重定向未被拒绝")
+				}
+				for _, r := range f.requests {
+					if r.URL.Host == "127.0.0.1" {
+						t.Fatal("发送了私网请求")
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 200 || resp.Request.URL.Host != "other.example.test" {
+				t.Fatalf("未跟随公开跳转：%+v", resp)
+			}
+			last := f.requests[len(f.requests)-1]
+			if last.Header.Get("x-cdn-auth") != "" || strings.Contains(last.Header.Get("Referer"), "index.m3u8") {
+				t.Fatalf("跨域重定向泄漏认证或签名Referer：%v", last.Header)
+			}
+		})
 	}
 }

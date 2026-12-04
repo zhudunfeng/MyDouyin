@@ -305,7 +305,7 @@ func (a *app) handleHGOrbitScroll(ev ui.InputEvent) bool {
 }
 
 func (a *app) onHGOrbitChannelLoaded(h *hgApp, channel string) {
-	if h == nil || h.root != hgRootOrbit {
+	if h == nil || a.hg != h || !a.isDramaMode() || h.root != hgRootOrbit {
 		return
 	}
 	if h.orbit.pendingAdvance {
@@ -323,7 +323,7 @@ func (a *app) onHGOrbitChannelLoaded(h *hgApp, channel string) {
 }
 
 func (a *app) hgPrefetchOrbitCovers(h *hgApp) {
-	if !a.isDramaMode() || h == nil || h.img == nil {
+	if !a.isDramaMode() || a.hg != h || h == nil || h.img == nil {
 		return
 	}
 	cards := h.currentOrbitCards()
@@ -532,7 +532,7 @@ func (a *app) hgOrbitCenterHub(c *ui.Context, h *hgApp, w, hWin float32) {
 					case hgOrbitComic:
 						ui.Box(c).Size(6, 6).Radius(3).Background(hgComicBadgeColor.Alpha(onOff(on, float32(1), 0.65)))
 					}
-					ui.Text(c, s.label).FontSize(12.5).FontWeight(onOff(on, 600, 500)).TextColor(tc).SingleLine()
+					ui.Text(c, a.dramaChannelLabel(s.label)).FontSize(12.5).FontWeight(onOff(on, 600, 500)).TextColor(tc).SingleLine()
 				})
 				if b.Clicked() {
 					a.hgSetOrbitSource(s.id)

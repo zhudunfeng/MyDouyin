@@ -80,7 +80,7 @@ func (a *app) hgRecordWatch(series hg.Series, ep hg.Episode, pos, dur time.Durat
 		dur = ep.Duration
 	}
 	a.recordItem(hub.Item{
-		Source: a.currentHubSource(), ID: series.ID, Episode: ep.Index,
+		Source: onOff(a.mode == modeHuangguo, hub.Huangguo, hub.Hongguo), ID: series.ID, Episode: ep.Index,
 		Title: series.Title, Cover: series.CoverURL,
 		Duration: dur, Progress: pos,
 	})
@@ -305,6 +305,9 @@ func (a *app) hubEnsureWatched() {
 		if _, err := os.Stat(filepath.Join(dir, "hongguo-history.json")); err == nil {
 			seen[hub.Hongguo] = true
 		}
+		if _, err := os.Stat(filepath.Join(dir, "huangguo-history.json")); err == nil {
+			seen[hub.Huangguo] = true
+		}
 	}
 	for _, src := range hub.Sources() {
 		if seen[src] && src != hub.TikTok { // TikTok has no history of its own and shares the app's images
@@ -389,7 +392,9 @@ func (a *app) retryHubSearch(src hub.Source) {
 func (a *app) hubImages(src hub.Source) *images {
 	switch src {
 	case hub.Hongguo, hub.Huangguo:
-		if h := a.dramaForSource(src); h != nil { return h.img }
+		if h := a.dramaForSource(src); h != nil {
+			return h.img
+		}
 	case hub.Bili:
 		if a.bili != nil {
 			return a.bili.img

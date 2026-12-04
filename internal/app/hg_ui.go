@@ -122,7 +122,9 @@ func (a *app) hgDock(c *ui.Context, h *hgApp, winH float32) {
 		}
 		ui.Box(c.Key("hg-div-hist")).Height(1).Margin(2, 10).Background(pal.hairline)
 		for _, it := range items {
-			if a.mode == modeHuangguo && (it.root == hgRootRank || it.root == hgRootNew) { continue }
+			if a.mode == modeHuangguo && (it.root == hgRootRank || it.root == hgRootNew) {
+				continue
+			}
 			on := h.root == it.root
 			b := ui.ButtonBase(c.Key("hg-dock:" + it.key)).Row().Height(dockItemH).PaddingX(11).
 				Gap(10).Radius(14).AlignItems(ui.Center).Justify(ui.Start).FocusRing(false).Label(it.label)
@@ -860,6 +862,9 @@ func (a *app) hgSearchView(c *ui.Context, h *hgApp, p *hgPage) {
 	s := p.search
 	ui.Row(c.Key("hg-search-filters")).Height(40).PaddingX(24).Gap(8).AlignItems(ui.Center).Children(func() {
 		for _, f := range hgSearchFilters {
+			if a.mode == modeHuangguo && f.value != hg.SearchAll {
+				continue
+			}
 			if a.hgPill(c, "sf:"+f.label, f.label, s.filter == f.value) {
 				a.hgSetSearchFilter(p, f.value)
 			}
@@ -952,7 +957,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 								ui.Icon(c, iconUser).Size(12, 12).TextColor(pal.muted)
 								ui.Text(c, actor).FontSize(12).TextColor(pal.text).SingleLine()
 							})
-							if ab.Clicked() {
+							if ab.Clicked() && a.mode != modeHuangguo {
 								a.hgOpenPerson("", actor, "")
 							}
 						}

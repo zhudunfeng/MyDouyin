@@ -107,14 +107,15 @@ type hgPlayer struct {
 	nextRendition int  // zero after the last encode; mirrors share an encode
 	readerRetry   *int // candidate to reopen if Media Engine reports a codec error
 
-	paused     bool
-	resume     time.Duration
-	lastAt     time.Duration
-	seekTarget time.Duration
-	seeking    bool
-	seekWait   seekWait
-	savedAt    time.Time
-	finished   bool
+	paused      bool
+	routePaused bool // 切换黄果线路完成后保持用户的暂停选择。
+	resume      time.Duration
+	lastAt      time.Duration
+	seekTarget  time.Duration
+	seeking     bool
+	seekWait    seekWait
+	savedAt     time.Time
+	finished    bool
 
 	dragging bool
 	dragAt   float32
@@ -1144,8 +1145,14 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 				hp.resume = 0
 			}
 			volumeNow.Store(a.loudness())
-			hp.paused = false
-			hp.playMedia(a.loudness(), a.muted)
+			// 手动切线只刷新媒体源，不改变用户暂停状态。
+			hp.paused = hp.routePaused
+			hp.routePaused = false
+			if hp.paused {
+				hp.pauseMedia()
+			} else {
+				hp.playMedia(a.loudness(), a.muted)
+			}
 			if h.hist != nil && hp.series.ID != "" {
 				dur := hp.duration()
 				if dur > 0 && ep.Duration <= 0 {
@@ -1481,7 +1488,9 @@ func (a *app) hgTick(hp *hgPlayer, at, dur time.Duration) {
 }
 
 func (a *app) hgLoadDanmaku(hp *hgPlayer, ep hg.Episode, startMs int64, cursor string) {
-	if a.mode == modeHuangguo { return } // 上游解析器未提供黄果弹幕协议。
+	if a.mode == modeHuangguo {
+		return
+	} // 上游解析器未提供黄果弹幕协议。
 	h := a.hg
 	if h == nil || h.svc == nil || hp == nil || hp.dmLoading || ep.ID == "" {
 		return
@@ -2295,7 +2304,9 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 				{idx: hgDrawerTabDanmaku, key: "danmaku", label: dmLabel},
 			}
 			for _, tb := range tabs {
-				if a.mode == modeHuangguo && tb.idx != hgDrawerTabEpisodes { continue }
+				if a.mode == modeHuangguo && tb.idx != hgDrawerTabEpisodes {
+					continue
+				}
 				on := hp.drawerTab == tb.idx
 				b := ui.ButtonBase(c.Key("hg-dtab:" + tb.key)).Column().Gap(4).AlignItems(ui.Center).FocusRing(false).Label(tb.label)
 				b.Children(func() {
@@ -2337,7 +2348,9 @@ func (a *app) hgEpisodeDrawer(c *ui.Context, h *hgApp, hp *hgPlayer) {
 			return
 		}
 
-		if a.mode == modeHuangguo { a.huangguoRoutePicker(c) }
+		if a.mode == modeHuangguo {
+			a.huangguoRoutePicker(c)
+		}
 
 		// Multi-season pills
 		if len(hp.seasons) > 1 {

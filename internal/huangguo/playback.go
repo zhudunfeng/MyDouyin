@@ -82,7 +82,7 @@ func (t *mediaTransport) mediaCredential(u *url.URL) (mediaCredential, bool) {
 }
 
 // registerMedia 将新播放源的凭据登记到有界内存表，绝不持久化签名 URL。
-func (c *Client) registerMedia(source string, cred mediaCredential) {
+func (c *Client) registerMedia(source string, cred mediaCredential, revision uint64) bool {
 	u, _ := url.Parse(source)
 	cred.origin = u.Scheme + "://" + u.Host
 	cred.prefix = path.Dir(u.Path) + "/"
@@ -92,10 +92,13 @@ func (c *Client) registerMedia(source string, cred mediaCredential) {
 	cred.at = time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.revision != revision {
+		return false
+	}
 	for i := range c.credentials {
 		if c.credentials[i].episodeID == cred.episodeID && c.credentials[i].origin == cred.origin && c.credentials[i].prefix == cred.prefix {
 			c.credentials[i] = cred
-			return
+			return true
 		}
 	}
 	if len(c.credentials) >= 128 {
@@ -103,6 +106,7 @@ func (c *Client) registerMedia(source string, cred mediaCredential) {
 		c.credentials = c.credentials[:127]
 	}
 	c.credentials = append(c.credentials, cred)
+	return true
 }
 
 // validHeaderValue 拒绝长度超限、空值和可注入的认证头字段。
@@ -157,6 +161,9 @@ func privateSource(data map[string]any) bool {
 
 // ResolvePlayback 每次读取新鲜分集页面与普通匿名播放接口，不缓存播放 URL。
 func (c *Client) ResolvePlayback(ctx context.Context, episodeID string) (hg.Playback, error) {
+	c.mu.RLock()
+	revision := c.revision
+	c.mu.RUnlock()
 	id, ep, err := episodeIdentity(episodeID)
 	if err != nil {
 		return hg.Playback{}, err
@@ -241,11 +248,15 @@ func (c *Client) ResolvePlayback(ctx context.Context, episodeID string) (hg.Play
 		return hg.Playback{}, err
 	}
 	credential.episodeID = episodeID
-	c.registerMedia(main, credential)
+	if !c.registerMedia(main, credential, revision) {
+		return hg.Playback{}, failure("HG_ROUTE_CHANGED", "链路配置已变化，请重新解析播放")
+	}
 	pb := hg.Playback{EpisodeID: episodeID, VideoID: id, Streams: []hg.Stream{{Definition: "标准", Quality: "main", URL: main, HLS: true}}}
 	// 上游只选择 main；保留同一响应中符合相同 HLS 契约的 HEVC 备用质量。
 	if hevc := stringValue(streams["hevc"]); hevc != "" && hevc != main && validateSource(hevc) {
-		c.registerMedia(hevc, credential)
+		if !c.registerMedia(hevc, credential, revision) {
+			return hg.Playback{}, failure("HG_ROUTE_CHANGED", "链路配置已变化，请重新解析播放")
+		}
 		pb.Streams = append(pb.Streams, hg.Stream{Definition: "HEVC", Quality: "hevc", Codec: "hevc", URL: hevc, HLS: true})
 	}
 	return pb, nil

@@ -24,7 +24,7 @@ Go 移植增加了 MyDouyin 的 `hg.Service` 数据映射、用户可配置镜�
 5. 分集来自 `data-web-play` 内实际存在的 `a.hg-web-play__ep[data-ep-id][href]`。未发布的 `span`、预加载键、跨剧链接和编号不符链接不进入选集。
 6. 播放每次重新读取分集页面。公开 `videoSrc` 为空时，向 `/api/videos/{id}/episodes/{ep}/playback` 发送匿名 JSON `{}`。不跟随播放接口重定向，不导入 Cookie 或 Authorization，不移植加密 edge 协议。
 7. 播放响应必须成功，ID/集号一致，`manifest_method` 为 `GET`，`streams` 和 `cdn` 为对象，主源为公网 HTTPS `.m3u8`。同一响应的 HEVC 备用源仅在符合相同 HLS URL 校验时加入质量列表。
-8. CDN 认证字段只接受 `x-cdn-auth` 与 `x-cdn-app`。认证值有长度和控制字符限制，按来源域、播放源目录及 `m3u8Enabled` / `otherEnabled` 开关决定附加范围。跨域、图片和未启用的分段不接收认证头。
+8. CDN 认证字段只接受 `x-cdn-auth` 与 `x-cdn-app`。认证值有长度和控制字符限制。`PlaybackClient(episodeID)` 固定每集凭据副本，按准确来源域及 `m3u8Enabled` / `otherEnabled` 开关决定附加范围。跨域、图片和未启用的分段不接收认证头。最多跟随 5 次公网 HTTPS 媒体重定向，每次重建认证头，拒绝私网目标。
 9. 系列更新时间来自 JSON-LD 的 `dateModified`，不将创建时间冒充上新日期或单集发布日期。
 10. 页面上限为 4 MiB，JSON 上限为 1 MiB，播放响应上限为 256 KiB；单页最多 100 部短剧，单剧最多 1,000 条公开分集。目录缓存有 120 秒有效期，最多保留 128 部短剧。
 
@@ -44,4 +44,6 @@ UAV 固定提交没有榜单、上新日历、热搜、搜索建议、剧季、�
 
 ## 验证
 
-`go test ./internal/huangguo` 完全使用受控内存 HTTP 传输，覆盖目录过滤、真实分集身份、播放信息新鲜度、认证头作用范围、非法播放响应、线路回退、手动切换不触网、发布页不执行脚本和取消行为。测试不访问黄果线上站点。
+`go test ./internal/huangguo` 完全使用受控内存 HTTP 传输，覆盖目录过滤、真实分集身份、播放信息新鲜度、认证头作用范围、非法播放响应、线路回退、手动切换不触网、发布页不执行脚本、分页、配置代次竞争、媒体重定向和取消行为。`go vet ./internal/huangguo` 检查静态问题。测试不访问黄果线上站点。
+
+黄果播放错误在显示或打印前应调用 `SanitizeError`，以隐藏标准库 URL 错误中的签名查询和临时认证值。该函数保留 `errors.Is` / `errors.As` 所需原因链。
