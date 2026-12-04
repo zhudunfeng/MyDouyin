@@ -102,7 +102,7 @@ func TestHuangguoRouteSwitchRetainsEpisodePosition(t *testing.T) {
 	a.hgOpenPlayer(hg.Series{ID: "42", Title: "离线黄果", EpisodeCount: 2}, []hg.Episode{{ID: "42:1", Index: 1}, {ID: "42:2", Index: 2}}, 1)
 	waitUntil(t, a, tt, "黄果起播", func() bool { return a.hg.player.pl.vp != nil && !a.hg.player.loading })
 	hp := a.hg.player
-	hp.pl.vp.Seek(42 * time.Second)
+	hp.pl.vp.(*fakeHGVideoPlayer).setPos(42 * time.Second)
 	if err := a.huangguoSwitchRoute("https://two.example"); err != nil {
 		t.Fatal(err)
 	}

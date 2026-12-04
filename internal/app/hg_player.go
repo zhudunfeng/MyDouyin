@@ -997,7 +997,7 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 			for i := start.candidate; i < len(candidates); i++ {
 				cand := candidates[i]
 				u := cand.url
-				opts := media.StreamOptions{Client: svc.MediaClient(), DASH: cand.dash}
+				opts := media.StreamOptions{Client: dramaMediaClient(svc, pb), DASH: cand.dash}
 				if cand.dash == nil {
 					opts.DecryptKey = key
 				}
@@ -1336,7 +1336,7 @@ func (a *app) hgPrefetchEpisode(hp *hgPlayer, ep hg.Episode) {
 			warm    *media.WarmVideo
 		)
 		if err == nil && prewarm {
-			warmURL, warm = hgStartPrewarm(pb, quality, svc.MediaClient())
+			warmURL, warm = hgStartPrewarm(pb, quality, dramaMediaClient(svc, pb))
 		}
 		a.post(func() {
 			if a.hg != h || h.player != hp || hp.prefetchGen != gen {

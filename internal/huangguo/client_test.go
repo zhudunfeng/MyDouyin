@@ -336,3 +336,87 @@ func TestSanitizeMediaErrors(t *testing.T) {
 		t.Fatal("空错误被转为非空")
 	}
 }
+
+// TestPaginationUsesActualNextPage 验证普通页号链接能加载下一页，且其他分类的翻页不误导当前目录。
+func TestPaginationUsesActualNextPage(t *testing.T) {
+	f := &fixtureTransport{respond: func(r *http.Request) (int, string) {
+		if r.URL.Path == "/ai-duanju/2/" {
+			return 200, `<main><section class="hg-list-page"><div class="hg-card-grid"></div><a rel="next" href="/ai-manju/3/">别的分类</a></section></main>`
+		}
+		return 200, `<main><section class="hg-list-page"><div class="hg-card-grid"></div></section><nav><a href="/ai-duanju/2/">2</a></nav></main>`
+	}}
+	c := fixtureClient(t, f)
+	first, err := c.Discover(context.Background(), "短剧", "")
+	if err != nil || !first.HasMore || first.Cursor != "2" {
+		t.Fatalf("首页=%+v 错误=%v", first, err)
+	}
+	next, err := c.Discover(context.Background(), "短剧", first.Cursor)
+	if err != nil || next.HasMore || next.Cursor != "" {
+		t.Fatalf("末页=%+v 错误=%v", next, err)
+	}
+}
+
+// TestRelativeAuthorityDoesNotBecomeLocalSeries 验证协议相对跨站推荐不能冒充本地分集。
+func TestRelativeAuthorityDoesNotBecomeLocalSeries(t *testing.T) {
+	f := &fixtureTransport{respond: func(*http.Request) (int, string) {
+		return 200, `<main><section class="hg-list-page"><div class="hg-card-grid"><div class="hg-drama-card"><a class="hg-drama-card__cover-link" href="//evil.example.test/video/99/"></a><h3 class="hg-drama-card__title">外站</h3></div></div></section></main>`
+	}}
+	p, err := fixtureClient(t, f).Discover(context.Background(), "短剧", "")
+	if err != nil || len(p.Items) != 0 {
+		t.Fatalf("跨站列表=%+v 错误=%v", p, err)
+	}
+}
+
+// TestRouteSwitchCancelsOldPlaybackResult 验证切换线路后旧解析不会登记失效凭据。
+func TestRouteSwitchCancelsOldPlaybackResult(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	f := &fixtureTransport{respond: func(r *http.Request) (int, string) {
+		close(started)
+		<-release
+		return 200, detailFixture("https://cdn.example.test/show/index.m3u8")
+	}}
+	c := fixtureClient(t, f)
+	go func() { _, err := c.ResolvePlayback(context.Background(), "42:1"); done <- err }()
+	<-started
+	if err := c.SetRoute("https://two.example.test"); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	var pe *Error
+	if err := <-done; !errors.As(err, &pe) || pe.Code != "HG_ROUTE_CHANGED" {
+		t.Fatalf("旧解析返回=%v", err)
+	}
+}
+
+// TestRefreshDoesNotOverwriteNewSettings 验证慢速入口发现不会覆盖用户刚保存的线路。
+func TestRefreshDoesNotOverwriteNewSettings(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	f := &fixtureTransport{respond: func(*http.Request) (int, string) {
+		close(started)
+		<-release
+		return 200, `<a href="https://found.example.test/">备用地址</a>`
+	}}
+	c := fixtureClient(t, f)
+	routes := append(c.Routes(), Route{Name: "发布", URL: "https://publish.example.test", Kind: "publication"})
+	if err := c.SetRoutes(routes, c.CurrentURL()); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, err := c.RefreshRoutes(context.Background()); done <- err }()
+	<-started
+	routes = append(routes, Route{Name: "刚添加", URL: "https://new.example.test", Kind: "content"})
+	if err := c.SetRoutes(routes, c.CurrentURL()); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	var pe *Error
+	if err := <-done; !errors.As(err, &pe) || pe.Code != "HG_ROUTE_CHANGED" {
+		t.Fatalf("旧发现返回=%v", err)
+	}
+	if len(c.Routes()) != len(routes) {
+		t.Fatalf("用户新配置被覆盖：%+v", c.Routes())
+	}
+}

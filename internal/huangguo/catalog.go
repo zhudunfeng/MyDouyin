@@ -181,7 +181,7 @@ func linkIdentity(raw, base string) (string, int, bool) {
 	if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return "", 0, false
 	}
-	if u.IsAbs() && u.Host != b.Host && u.Host != "huangguoai.com" && u.Host != "www.huangguoai.com" {
+	if u.Host != "" && u.Host != b.Host && u.Host != "huangguoai.com" && u.Host != "www.huangguoai.com" {
 		return "", 0, false
 	}
 	if u.IsAbs() && u.Scheme != "https" {
@@ -413,7 +413,7 @@ func (c *Client) ListEpisodes(ctx context.Context, id string) ([]hg.Episode, err
 }
 
 // parseListing 仅解析当前列表区域的 latest 面板，排除搜索建议和推荐浮层。
-func parseListing(b []byte, base string) ([]hg.Series, bool, error) {
+func parseListing(b []byte, base, nextPath string) ([]hg.Series, bool, error) {
 	doc, err := parseDocument(b)
 	if err != nil {
 		return nil, false, err
@@ -457,8 +457,17 @@ func parseListing(b []byte, base string) ([]hg.Series, bool, error) {
 	if len(out) > 100 {
 		return nil, false, failure("HG_LIST_LIMIT", "公开列表超过 100 部短剧")
 	}
-	next := first(list, func(n *html.Node) bool {
-		return n.Data == "a" && (slices.Contains(strings.Fields(attr(n, "rel")), "next") || hasClass(n, "next"))
+	next := first(doc, func(n *html.Node) bool {
+		if n.Data != "a" || ancestor(n, func(p *html.Node) bool { return p.Data == "main" }) == nil {
+			return false
+		}
+		root, _ := url.Parse(base)
+		u, err := url.Parse(attr(n, "href"))
+		if err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return false
+		}
+		u = root.ResolveReference(u)
+		return u.Scheme == "https" && (u.Host == root.Host || u.Host == "huangguoai.com" || u.Host == "www.huangguoai.com") && u.EscapedPath() == nextPath
 	})
 	return out, next != nil, nil
 }
@@ -492,7 +501,7 @@ func (c *Client) listing(ctx context.Context, path, cursor string) (hg.Page[hg.S
 	var out hg.Page[hg.Series]
 	err = c.request(ctx, "GET", catalogPath(path, page), 4<<20, func(b []byte, base string) error {
 		var err error
-		out.Items, out.HasMore, err = parseListing(b, base)
+		out.Items, out.HasMore, err = parseListing(b, base, catalogPath(path, page+1))
 		return err
 	})
 	if out.HasMore {
