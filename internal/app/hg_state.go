@@ -1029,7 +1029,9 @@ func (a *app) hgLoadFilterPanel(genre string) {
 					}
 				}
 			}
-			a.hgLoadFilterResults(true)
+			if a.hg == h && a.isDramaMode() {
+				a.hgLoadFilterResults(true)
+			}
 		})
 	}()
 }
@@ -1294,7 +1296,11 @@ func (a *app) hgPrefetchDetailTargetEpisode(p *hgPage) {
 }
 
 func (a *app) hgFetchDetailEpisodes(p *hgPage, gen int, id string) {
-	h := a.hg
+	a.hgFetchOwnedDetailEpisodes(a.hg, p, gen, id)
+}
+
+// hgFetchOwnedDetailEpisodes 将异步详情分集请求绑定到所属平台。
+func (a *app) hgFetchOwnedDetailEpisodes(h *hgApp, p *hgPage, gen int, id string) {
 	if h == nil || h.svc == nil || p == nil || id == "" {
 		return
 	}
@@ -1340,7 +1346,9 @@ func (a *app) hgFetchDetailEpisodes(p *hgPage, gen int, id string) {
 				}
 			}
 			h.saveDetailCache(p)
-			a.hgPrefetchDetailTargetEpisode(p)
+			if a.hg == h && a.isDramaMode() {
+				a.hgPrefetchDetailTargetEpisode(p)
+			}
 		})
 	}()
 }
@@ -1383,7 +1391,7 @@ func (a *app) hgLoadDetail(p *hgPage) {
 				p.epLoaded = true
 				p.epErr = hg.ErrorInfo{}
 			} else if !p.epLoading && !p.epLoaded && len(p.episodes) == 0 {
-				a.hgFetchDetailEpisodes(p, gen, id)
+				a.hgFetchOwnedDetailEpisodes(h, p, gen, id)
 			}
 			h.saveDetailCache(p)
 		})

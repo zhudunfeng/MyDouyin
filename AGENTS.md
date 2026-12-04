@@ -52,3 +52,4 @@ Managed by Trellis. Edits outside this block are preserved; edits inside may be 
 4. 项目中存在codegraph cli时，代码检索等操作使用codegraph cli
 5. 项目中存在trellis时，使用trellis
 6. 一场要做到一错一码
+7. 对应任务完成后清除对应任务产生的临时测试用例与文件

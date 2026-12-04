@@ -493,22 +493,23 @@ type app struct {
 	hubRev  int        // counts what was recorded, so the panel reloads after one
 	hubLast hub.Item   // the item recorded last, which a relaunch for an update opens again (#131)
 
-	mode          appMode
-	brandMenuOpen bool
-	hg            *hgApp
-	dramaModes map[appMode]*hgApp // 各短剧模式的独立状态。
-	huangguoURL string // 黄果手动选定地址。
-	huangguoRoutes []huangguo.Route // 页面维护的黄果候选线路。
-	huangguoDraft string // 新线路输入内容。
-	huangguoDraftBox ui.Handle // 新线路输入框焦点。
-	huangguoRefreshing bool // 官方线路刷新是否进行中。
-	huangguoRefreshGen uint64 // 过滤过时的线路刷新响应。
-	newHuangguoService func(huangguo.Config) (hg.Service,error) // 可替换的黄果服务工厂。
-	bili          *biliApp
-	yt            *ytApp
-	ytWeb         ytWeb
-	rr            *rrApp
-	tv            *tvApp
+	mode               appMode
+	brandMenuOpen      bool
+	hg                 *hgApp
+	dramaModes         map[appMode]*hgApp                        // 各短剧模式的独立状态。
+	huangguoURL        string                                    // 黄果手动选定地址。
+	huangguoRoutes     []huangguo.Route                          // 页面维护的黄果候选线路。
+	huangguoDraft      string                                    // 新线路输入内容。
+	huangguoDraftBox   ui.Handle                                 // 新线路输入框焦点。
+	huangguoEditor     *huangguoRouteEditor                      // 已保存线路的独立编辑草稿。
+	huangguoRefreshing bool                                      // 官方线路刷新是否进行中。
+	huangguoRefreshGen uint64                                    // 过滤过时的线路刷新响应。
+	newHuangguoService func(huangguo.Config) (hg.Service, error) // 可替换的黄果服务工厂。
+	bili               *biliApp
+	yt                 *ytApp
+	ytWeb              ytWeb
+	rr                 *rrApp
+	tv                 *tvApp
 
 	// MyTikTok's state (platform.go, tt_web.go).
 	tt                   *tiktok.Client

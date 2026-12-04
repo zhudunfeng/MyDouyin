@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/hg"
+	"douyin/internal/hub"
 )
 
 // hgView renders the full MyHongguo experience: left floating glass dock,
@@ -77,7 +78,7 @@ func (a *app) hgInitErrorView(c *ui.Context, h *hgApp) {
 	ui.Column(c.Key("hg-init-err")).Grow(1).Center().Padding(24).Children(func() {
 		a.hgErrorBanner(c, "hg-init", hg.ErrorInfo{
 			Kind:            hg.ErrKindOther,
-			Message:         "红果服务初始化失败：" + h.err,
+			Message:         onOff(a.mode == modeHuangguo, "黄果服务初始化失败：", "红果服务初始化失败：") + h.err,
 			Retryable:       true,
 			CanOpenSettings: true,
 		}, func() {
@@ -447,7 +448,7 @@ func (a *app) hgErrorBanner(c *ui.Context, key string, info hg.ErrorInfo, onRetr
 				}
 			}
 			if info.CanOpenSettings {
-				if ui.Button(c.Key("settings:"+key), "红果设置").Clicked() {
+				if ui.Button(c.Key("settings:"+key), onOff(a.mode == modeHuangguo, "黄果设置", "红果设置")).Clicked() {
 					a.settingsOpen = true
 				}
 			}
@@ -458,6 +459,9 @@ func (a *app) hgErrorBanner(c *ui.Context, key string, info hg.ErrorInfo, onRetr
 func (a *app) hgDiscoverView(c *ui.Context, h *hgApp) {
 	ui.Row(c.Key("hg-disc-tabs")).Height(42).PaddingX(24).Gap(24).AlignItems(ui.Center).Children(func() {
 		for _, ch := range hgDiscoverChannels {
+			if a.mode == modeHuangguo && ch == "推荐" {
+				continue
+			}
 			if a.hgUnderlineTab(c, "disc:"+ch, a.dramaChannelLabel(ch), h.discChannel == ch) {
 				a.hgSelectDiscoverChannel(ch)
 			}
@@ -724,7 +728,7 @@ func (a *app) hgTrackView(c *ui.Context, h *hgApp) {
 			tab, h.trackTab, h.trackPicked = 1, 1, true
 			h.trackList = ui.ListState{}
 		}
-		if a.hgUnderlineTab(c, "track-res", resLabel, tab == 2) {
+		if h.hubSource() == hub.Hongguo && a.hgUnderlineTab(c, "track-res", resLabel, tab == 2) {
 			tab, h.trackTab, h.trackPicked = 2, 2, true
 		}
 		if au.api == nil || !au.signedIn {
@@ -1134,8 +1138,10 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 			}
 		})
 
-		// Series reviews section
-		a.hgDetailReviewsSection(c, h, p)
+		// 黄果公开解析没有剧评协议，仅为红果渲染剧评区域。
+		if h.hubSource() == hub.Hongguo {
+			a.hgDetailReviewsSection(c, h, p)
+		}
 
 		// Related recommendations
 		if len(p.recommends) > 0 {

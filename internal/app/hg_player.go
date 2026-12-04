@@ -19,8 +19,18 @@ import (
 
 	"douyin/internal/dy"
 	"douyin/internal/hg"
+	"douyin/internal/huangguo"
+	"douyin/internal/hub"
 	"douyin/internal/media"
 )
+
+// dramaSafeError 保护黄果签名播放地址，原有红果错误分类保持兼容。
+func dramaSafeError(h *hgApp, err error) error {
+	if h != nil && h.hubSource() == hub.Huangguo {
+		return huangguo.SanitizeError(err)
+	}
+	return err
+}
 
 const (
 	hgCheckpointInterval = 2 * time.Second
@@ -624,7 +634,7 @@ func (a *app) hgFetchPlayerSeasons(hp *hgPlayer) {
 		seasons, err := svc.Seasons(ctx, id)
 		cancel()
 		a.post(func() {
-			if a.hg != h || h.player != hp || hp.series.ID != id {
+			if !a.ownsDrama(h) || h.player != hp || hp.series.ID != id {
 				return
 			}
 			if err == nil && len(seasons) > 0 {
@@ -649,7 +659,7 @@ func (a *app) hgFetchPlayerEpisodes(hp *hgPlayer) {
 		eps, err := svc.ListEpisodes(ctx, id)
 		cancel()
 		a.post(func() {
-			if a.hg != h || h.player != hp || hp.listGen != gen {
+			if !a.ownsDrama(h) || h.player != hp || hp.listGen != gen {
 				return
 			}
 			hp.listLoading = false
@@ -685,7 +695,11 @@ func (a *app) hgFetchPlayerEpisodes(hp *hgPlayer) {
 					idx = hgResumeEpisodeIndex(eps, entry)
 				}
 			}
-			a.hgPlayEpisode(idx)
+			if a.hg == h && a.isDramaMode() {
+				a.hgPlayEpisode(idx)
+			} else {
+				hp.epIdx = idx
+			}
 		})
 	}()
 }
@@ -1017,7 +1031,7 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 					var readerErr error
 					pl, readerErr = openFn(ctx, u, ro, native)
 					if viaReader = readerErr == nil; !viaReader {
-						log.Printf("hongguo: Source Reader could not open stream %d: %v", i, readerErr)
+						log.Printf("短剧：Source Reader 无法打开流 %d：%v", i, dramaSafeError(h, readerErr))
 					}
 				}
 				if i == start.candidate {
@@ -1050,7 +1064,7 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 				}
 				rejected := !viaReader && hgSourceReaderError(hg.ClassifyError(err).Code)
 				if rejected && !readerTried {
-					log.Printf("hongguo: Media Engine rejected stream %d (%v), opening it with Source Reader", i, err)
+					log.Printf("短剧：原生播放器无法打开流 %d，尝试 Source Reader：%v", i, dramaSafeError(h, err))
 					openReader()
 					readerNeeded = readerNeeded || viaReader
 				}
@@ -1125,7 +1139,8 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 			hp.pb, hp.nextRendition, hp.readerRetry = pb, nextRendition, readerRetry
 			if err != nil {
 				pl.close()
-				log.Printf("hongguo: play %s: %v", hp.series.ID, err)
+				err = dramaSafeError(h, err)
+				log.Printf("短剧：播放 %s 失败：%v", hp.series.ID, err)
 				hp.errInfo = hg.ClassifyError(err)
 				return
 			}
@@ -1300,6 +1315,10 @@ func (a *app) hgStepEpisode(delta int) {
 
 // hgToggleComments opens the drawer on the episode's comments, or closes it.
 func (a *app) hgToggleComments(hp *hgPlayer) {
+	if a.mode == modeHuangguo {
+		a.toast = "HG_UNSUPPORTED_COMMENTS：当前解析不支持黄果评论"
+		return
+	}
 	if hp.drawerOpen && hp.drawerTab == hgDrawerTabComments {
 		hp.drawerOpen = false
 		return
@@ -1552,6 +1571,10 @@ func (a *app) hgLoadDanmaku(hp *hgPlayer, ep hg.Episode, startMs int64, cursor s
 // playing, where it plays (#120): it flies at once, and goes back off it,
 // its text back in the bar, if 红果 refused it. It needs the 红果 account.
 func (a *app) hgSendDanmaku(hp *hgPlayer) {
+	if a.mode == modeHuangguo {
+		a.toast = "HG_UNSUPPORTED_DANMAKU：当前解析不支持黄果弹幕"
+		return
+	}
 	h := a.hg
 	text := strings.TrimSpace(hp.dmDraft)
 	ep, ok := hp.currentEpisode()
@@ -1842,8 +1865,9 @@ func (a *app) hgStageStatusOverlay(c *ui.Context, hp *hgPlayer) {
 		errInfo = hp.errInfo
 		onRetry = a.hgRetryPlayback
 	case hp.pl.vp != nil && hp.pl.vp.Err() != nil && !errors.Is(hp.pl.vp.Err(), io.EOF):
-		hp.pl.logShown("hongguo", hp.series.ID, hp.pl.vp.Err().Error())
-		errInfo = hg.ClassifyError(hp.pl.vp.Err())
+		safeErr := dramaSafeError(a.hg, hp.pl.vp.Err())
+		hp.pl.logShown(string(a.hg.hubSource()), hp.series.ID, safeErr.Error())
+		errInfo = hg.ClassifyError(safeErr)
 		onRetry = a.hgRetryPlayback
 	}
 	if errInfo.Kind != hg.ErrKindNone {
@@ -1889,6 +1913,11 @@ func (a *app) hgControls(c *ui.Context, hp *hgPlayer, at, dur time.Duration, w, 
 	}
 	fit := a.fitFor(c, hp.pl.vp, w, hgBarBase, sidePanel(&hp.drawerOpen, hgDrawerWidth))
 	show := hgBarFit(w - fit.width())
+	if a.mode == modeHuangguo {
+		for _, i := range []hgBarItem{hgBarDanmaku, hgBarDanmakuSet, hgBarInput, hgBarComments} {
+			show[i] = false
+		}
+	}
 	col := ui.Column(c.Key("hg-controls")).Absolute().Left(0).Right(0).Bottom(0).
 		Opacity(alpha).Translate(0, (1-alpha)*8).
 		Gradient(ui.RGBA(0, 0, 0, 0), ui.RGBA(0, 0, 0, 0.65), 180)

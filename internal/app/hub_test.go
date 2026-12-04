@@ -11,6 +11,7 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/hg"
+	"douyin/internal/huangguo"
 	"douyin/internal/hub"
 	"douyin/internal/rr"
 	"douyin/internal/tiktok"
@@ -30,6 +31,7 @@ func newHubApp(t *testing.T) *app {
 	a.openHubLog()
 	a.posted = make(chan func(), 64)
 	a.newHGService = func(hg.Config) (hg.Service, error) { return &fakeHGService{}, nil }
+	a.newHuangguoService = func(huangguo.Config) (hg.Service, error) { return &huangguoTestService{}, nil }
 	a.newBiliService = func(bili.Config) bili.Service { return &stubBiliService{} }
 	a.newYTService = func(yt.Config) yt.Service { return &stubYTService{} }
 	a.newRRService = func(rr.Config) rr.Service { return &stubRRService{} }

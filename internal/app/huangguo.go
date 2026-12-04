@@ -29,6 +29,14 @@ type huangguoRouting interface {
 	RefreshRoutes(context.Context) ([]huangguo.Route, error)
 }
 
+// huangguoRouteEditor 将未保存输入与已生效线路隔离。
+type huangguoRouteEditor struct {
+	original string         // 编辑前的线路地址，用于定位配置项。
+	route    huangguo.Route // 名称、地址及用途的待保存副本。
+	nameBox  ui.Handle      // 名称输入框焦点。
+	urlBox   ui.Handle      // 地址输入框焦点。
+}
+
 // huangguoLogo 使用本地绘制的黄果图标，避免运行时下载品牌图片。
 var huangguoLogo = func() *ui.Bitmap {
 	pic := image.NewNRGBA(image.Rect(0, 0, 64, 64))
@@ -54,6 +62,15 @@ func huangguoRuntimeDir() string {
 	dir, err := os.Getwd()
 	if err != nil {
 		return filepath.Join("runtime", "huangguo")
+	}
+	// 测试从包目录运行时仍向上寻找项目根目录，避免生成 internal/app/runtime。
+	for root := dir; ; root = filepath.Dir(root) {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			return filepath.Join(root, "runtime", "huangguo")
+		}
+		if filepath.Dir(root) == root {
+			break
+		}
 	}
 	return filepath.Join(dir, "runtime", "huangguo")
 }
@@ -128,6 +145,7 @@ func (a *app) ensureHuangguo() *hgApp {
 	}
 	h := newHGApp(hg.Config{Direct: true})
 	h.source = hub.Huangguo
+	h.discChannel = "真人剧" // 黄果发现页默认选中 AI短剧目录。
 	cfg := huangguo.Config{RuntimeDir: huangguoRuntimeDir(), BaseURL: a.huangguoURL, Routes: slices.Clone(a.huangguoRoutes)}
 	newSvc := a.newHuangguoService
 	if newSvc == nil {
@@ -179,7 +197,7 @@ func (a *app) dramaChannelLabel(key string) string {
 	if a.mode == modeHuangguo {
 		switch key {
 		case "推荐":
-			return "全部"
+			return "AI短剧"
 		case "真人剧":
 			return "AI短剧"
 		case "漫剧":
@@ -240,20 +258,67 @@ func (a *app) huangguoSwitchRoute(raw string) error {
 }
 
 // huangguoApplyRoutes 验证页面编辑后的完整配置，失败不影响客户端已有线路。
-func (a *app) huangguoApplyRoutes() bool {
-	r, err := a.huangguoAPI()
-	if err == nil {
-		err = r.SetRoutes(slices.Clone(a.huangguoRoutes), a.huangguoURL)
+func (a *app) huangguoApplyRoutes(next []huangguo.Route, current string) error {
+	h := a.ensureDramaSource(modeHuangguo)
+	if h == nil {
+		return errors.New("HG_ROUTE_SERVICE：黄果服务未就绪")
 	}
-	if err != nil {
-		a.toast = err.Error()
-		return false
+	svc := h.svc
+	// 损坏的旧配置可能使客户端初始化失败；用编辑后的配置重建，不要求先连上旧线路。
+	if svc == nil {
+		cfg := huangguo.Config{RuntimeDir: huangguoRuntimeDir(), BaseURL: current, Routes: slices.Clone(next)}
+		var err error
+		if a.newHuangguoService != nil {
+			svc, err = a.newHuangguoService(cfg)
+		} else {
+			svc, err = huangguo.New(cfg)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	r, ok := svc.(huangguoRouting)
+	if !ok {
+		return errors.New("HG_ROUTE_CAPABILITY：当前服务无法管理线路")
+	}
+	previous := r.CurrentURL()
+	if err := r.SetRoutes(slices.Clone(next), current); err != nil {
+		return err
+	}
+	if h.svc == nil {
+		h.svc, h.err = svc, ""
+		h.initImages(a)
+		log.Printf("黄果 HG_ROUTE_REPAIR：已使用新线路恢复客户端")
 	}
 	a.huangguoURL, a.huangguoRoutes = r.CurrentURL(), r.Routes()
 	a.huangguoRefreshGen++
 	a.huangguoRefreshing = false
+	// 配置变化后丢弃旧线路预热结果，当前流持有自身不可变的认证快照。
+	h.closeStackPrefetch()
+	if h.player != nil {
+		h.player.closePrefetch()
+	}
+	if previous != a.huangguoURL {
+		return a.huangguoSwitchRoute(a.huangguoURL)
+	}
+	log.Printf("黄果 HG_ROUTE_SAVE：已保存 %d 条线路", len(a.huangguoRoutes))
 	a.saveSettings()
-	return true
+	return nil
+}
+
+// huangguoSaveRoute 校验完整候选配置后保存编辑，当前线路改址时继续播放同一集。
+func (a *app) huangguoSaveRoute(original string, route huangguo.Route) error {
+	next := slices.Clone(a.huangguoRoutes)
+	i := slices.IndexFunc(next, func(r huangguo.Route) bool { return r.URL == original })
+	if i < 0 {
+		return errors.New("HG_ROUTE_EDIT_MISSING：该线路已变化，请重新编辑")
+	}
+	next[i] = route
+	current := a.huangguoURL
+	if current == original {
+		current = route.URL
+	}
+	return a.huangguoApplyRoutes(next, current)
 }
 
 // huangguoRefreshRoutes 仅在用户点击后解析已配置发布入口的地址链接。
@@ -296,7 +361,7 @@ func (a *app) huangguoRoutePicker(c *ui.Context) {
 	urls := []string{}
 	label := ""
 	for i, r := range routes {
-		if r.Kind != "" && r.Kind != "content" {
+		if r.Kind == "publication" {
 			continue
 		}
 		v := fmt.Sprintf("%d · %s", i+1, r.Name)
@@ -329,27 +394,62 @@ func (a *app) huangguoSettings(c *ui.Context, group func(string, func()), row fu
 	if len(a.huangguoRoutes) == 0 {
 		a.huangguoRoutes = huangguo.DefaultRoutes()
 	}
+	if e := a.huangguoEditor; e != nil {
+		group("编辑线路", func() {
+			row("名称", "保存后显示在切换菜单中", func() {
+				ui.TextInputBase(c.Key("huangguo-edit-name"), &e.route.Name).Bind(&e.nameBox).Width(210).Height(30).Label("黄果线路名称")
+			})
+			row("地址", "HTTPS 站点根地址", func() {
+				ui.TextInputBase(c.Key("huangguo-edit-url"), &e.route.URL).Bind(&e.urlBox).Width(210).Height(30).Label("黄果线路地址")
+			})
+			row("用途", "备用入口可手动选择；发布页用于发现地址", func() {
+				kinds, labels := []string{"content", "entry", "publication"}, []string{"内容站", "备用入口", "地址发布页"}
+				index := max(0, slices.Index(kinds, e.route.Kind))
+				label := labels[index]
+				if ui.Select(c.Key("huangguo-edit-kind"), &label, labels).Width(150).Label("黄果线路用途").Changed() {
+					e.route.Kind = kinds[slices.Index(labels, label)]
+				}
+			})
+			row("保存修改", "校验失败会保留原配置", func() {
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c.Key("huangguo-edit-save"), "保存线路").Clicked() {
+						if err := a.huangguoSaveRoute(e.original, e.route); err != nil {
+							a.toast = err.Error()
+						} else {
+							a.huangguoEditor = nil
+							a.toast = "黄果线路已保存"
+						}
+					}
+					if ui.Button(c.Key("huangguo-edit-cancel"), "取消编辑").Clicked() {
+						a.huangguoEditor = nil
+					}
+				})
+			})
+		})
+	}
 	group("访问线路", func() {
 		row("当前内容线路", a.huangguoURL, func() { a.huangguoRoutePicker(c) })
-		row("候选线路", "入口和发布页仅用于发现内容地址", func() {
+		row("候选线路", "从备用入口和发布页发现内容地址", func() {
 			if ui.Button(c.Key("huangguo-refresh"), onOff(a.huangguoRefreshing, "刷新中…", "刷新地址")).Disabled(a.huangguoRefreshing).Clicked() {
 				a.huangguoRefreshRoutes()
 			}
 		})
 		for i, r := range slices.Clone(a.huangguoRoutes) {
-			row(r.Name, r.URL+" · "+r.Kind, func() {
+			kindLabel := "内容站"
+			switch r.Kind {
+			case "entry":
+				kindLabel = "备用入口"
+			case "publication":
+				kindLabel = "地址发布页"
+			}
+			row(r.Name, r.URL+" · "+kindLabel, func() {
+				if ui.Button(c.Key(fmt.Sprintf("huangguo-edit-%d", i)), "编辑").Label("编辑线路 " + r.Name).Clicked() {
+					a.huangguoEditor = &huangguoRouteEditor{original: r.URL, route: r}
+				}
 				if ui.Button(c.Key(fmt.Sprintf("huangguo-remove-%d", i)), "删除").Disabled(r.URL == a.huangguoURL).Clicked() {
 					next := slices.Delete(slices.Clone(a.huangguoRoutes), i, i+1)
-					api, err := a.huangguoAPI()
-					if err == nil {
-						err = api.SetRoutes(next, a.huangguoURL)
-					}
-					if err != nil {
+					if err := a.huangguoApplyRoutes(next, a.huangguoURL); err != nil {
 						a.toast = err.Error()
-					} else {
-						a.huangguoRoutes = api.Routes()
-						a.huangguoRefreshGen++
-						a.saveSettings()
 					}
 				}
 			})
@@ -360,41 +460,25 @@ func (a *app) huangguoSettings(c *ui.Context, group func(string, func()), row fu
 				if ui.Button(c.Key("huangguo-add"), "添加线路").Clicked() {
 					url := strings.TrimSpace(a.huangguoDraft)
 					next := append(slices.Clone(a.huangguoRoutes), huangguo.Route{Name: fmt.Sprintf("自定义 %d", len(a.huangguoRoutes)+1), URL: url, Kind: "content"})
-					api, err := a.huangguoAPI()
-					if err == nil {
-						err = api.SetRoutes(next, a.huangguoURL)
-					}
-					if err != nil {
+					if err := a.huangguoApplyRoutes(next, a.huangguoURL); err != nil {
 						a.toast = err.Error()
 					} else {
-						a.huangguoRoutes = api.Routes()
 						a.huangguoDraft = ""
-						a.huangguoRefreshGen++
-						a.saveSettings()
 					}
 				}
 			})
 		})
 		row("内置地址", "恢复最初配置的四个入口", func() {
 			if ui.Button(c.Key("huangguo-defaults"), "恢复内置线路").Clicked() {
-				api, err := a.huangguoAPI()
 				defaults := huangguo.DefaultRoutes()
-				if err == nil {
-					err = api.SetRoutes(defaults, defaults[0].URL)
-				}
-				if err != nil {
+				if err := a.huangguoApplyRoutes(defaults, defaults[0].URL); err != nil {
 					a.toast = err.Error()
-				} else {
-					a.huangguoRoutes = api.Routes()
-					if err = a.huangguoSwitchRoute(api.CurrentURL()); err != nil {
-						a.toast = err.Error()
-					}
 				}
 			}
 		})
 	})
 	group("当前支持范围", func() {
-		row("公开解析", "使用 UAV-Downloader 的分类、搜索、分集与 HLS 协议；评论、弹幕、账号和加密封面暂不支持。", func() {})
+		row("公开解析", "支持 AI短剧、AI漫剧、搜索、选集与播放；评论、弹幕、账号和加密封面暂不支持。", func() {})
 	})
 }
 

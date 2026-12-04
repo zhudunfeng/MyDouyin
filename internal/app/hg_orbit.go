@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"douyin/internal/hg"
+	"douyin/internal/hub"
 )
 
 // hgOrbitSource selects which drama stream feeds the MyHongguo Orbital Home.
@@ -353,8 +354,12 @@ func (h *hgApp) currentOrbitCards() [hgOrbitRing]*hgOrbitCard {
 	}
 	switch h.orbit.source {
 	case hgOrbitDual:
-		fillFromList(0, hgOrbitWing, h.discoverList("真人剧").items, h.orbit.offset, "真人剧", hgLiveBadgeColor)
-		fillFromList(hgOrbitWing, hgOrbitWing, h.discoverList("漫剧").items, h.orbit.offset, "漫剧", hgComicBadgeColor)
+		liveLabel, comicLabel := "真人剧", "漫剧"
+		if h.hubSource() == hub.Huangguo {
+			liveLabel, comicLabel = "AI短剧", "AI漫剧"
+		}
+		fillFromList(0, hgOrbitWing, h.discoverList("真人剧").items, h.orbit.offset, liveLabel, hgLiveBadgeColor)
+		fillFromList(hgOrbitWing, hgOrbitWing, h.discoverList("漫剧").items, h.orbit.offset, comicLabel, hgComicBadgeColor)
 	case hgOrbitLive:
 		fillFromList(0, hgOrbitRing, h.discoverList("真人剧").items, h.orbit.offset, "", ui.Color{})
 	case hgOrbitComic:
@@ -747,10 +752,10 @@ func (a *app) hgOrbitCards(c *ui.Context, h *hgApp, w, hWin float32) {
 			}
 		}
 		if cards[0] != nil {
-			wingLabel("hg-wing-live", "真人剧", hgLiveBadgeColor, rects[0].x, rects[0].y-34, hgOrbitLive)
+			wingLabel("hg-wing-live", a.dramaChannelLabel("真人剧"), hgLiveBadgeColor, rects[0].x, rects[0].y-34, hgOrbitLive)
 		}
 		if cards[hgOrbitWing] != nil {
-			wingLabel("hg-wing-comic", "漫剧", hgComicBadgeColor, rects[5].x, rects[5].y-34, hgOrbitComic)
+			wingLabel("hg-wing-comic", a.dramaChannelLabel("漫剧"), hgComicBadgeColor, rects[5].x, rects[5].y-34, hgOrbitComic)
 		}
 	}
 

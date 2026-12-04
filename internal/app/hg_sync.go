@@ -184,7 +184,7 @@ func (a *app) hgRefreshCloud() {
 		return
 	}
 	au, api, gen := &h.auth, h.auth.api, h.auth.gen
-	stale := func() bool { return a.hg != h || h.auth.gen != gen }
+	stale := func() bool { return !a.ownsDrama(h) || h.auth.gen != gen }
 	if !au.profileLoading {
 		au.profileLoading = true
 		go func() {

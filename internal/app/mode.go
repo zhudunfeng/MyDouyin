@@ -140,7 +140,9 @@ func (a *app) hgConfig() hg.Config {
 // into MyHongguo mode, or for a timed check of reservations still to come
 // (hgReleaseTick). Staying in MyDouyin mode without them never calls this.
 func (a *app) ensureHG() *hgApp {
-	if a.mode == modeHuangguo { return a.ensureHuangguo() }
+	if a.mode == modeHuangguo {
+		return a.ensureHuangguo()
+	}
 	if a.hg != nil {
 		return a.hg
 	}
@@ -195,7 +197,12 @@ func (a *app) ensureHG() *hgApp {
 // reconfigureHG applies updated Hongguo settings when the service is already
 // initialized, leaving pure Douyin sessions untouched.
 func (a *app) reconfigureHG() {
-	if a.mode == modeHuangguo { a.huangguoApplyRoutes(); return }
+	if a.mode == modeHuangguo {
+		if err := a.huangguoApplyRoutes(a.huangguoRoutes, a.huangguoURL); err != nil {
+			a.toast = err.Error()
+		}
+		return
+	}
 	if a.hg == nil {
 		return
 	}
@@ -618,7 +625,11 @@ func (a *app) switchMode(next appMode) {
 	// 每个平台保留独立短剧状态，旧请求只更新各自状态。
 	a.stashDramaState()
 	a.mode = next
-	if a.isDramaMode() { a.hg = a.dramaModes[next] } else { a.hg = a.dramaModes[modeHongguo] }
+	if a.isDramaMode() {
+		a.hg = a.dramaModes[next]
+	} else {
+		a.hg = a.dramaModes[modeHongguo]
+	}
 	if leftYouTube {
 		a.ytWeb.touch() // shorten idle timeout after leaving YouTube
 	}

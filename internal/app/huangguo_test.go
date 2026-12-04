@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +30,12 @@ func (s *huangguoTestService) Routes() []huangguo.Route {
 
 // SetRoutes 更新测试服务的配置。
 func (s *huangguoTestService) SetRoutes(routes []huangguo.Route, current string) error {
-	s.routes, s.current = routes, current
+	// 使用真实客户端的纯配置校验，测试不执行网络请求。
+	c, err := huangguo.New(huangguo.Config{Routes: routes, BaseURL: current})
+	if err != nil {
+		return err
+	}
+	s.routes, s.current = c.Routes(), c.CurrentURL()
 	return nil
 }
 
@@ -90,6 +96,67 @@ func TestHuangguoSettingsRoundTrip(t *testing.T) {
 	}
 }
 
+// TestHuangguoRouteEditing 验证设置页提供已保存线路的编辑入口。
+func TestHuangguoRouteEditing(t *testing.T) {
+	svc := &huangguoTestService{current: "https://one.example", routes: []huangguo.Route{{Name: "主线路", URL: "https://one.example", Kind: "content"}}}
+	a := withRoots(&app{mode: modeHuangguo, pages: []*page{stub("推荐", 1)}, newHuangguoService: func(huangguo.Config) (hg.Service, error) { return svc, nil }})
+	a.ensureHG()
+	a.openSettings(settingsHuangguo)
+	tt := newTester(a)
+	tt.Frame()
+	if err := tt.Click("编辑线路 主线路"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("编辑线路") {
+		t.Fatal("没有显示线路编辑表单")
+	}
+	a.huangguoEditor.route.URL = "http://localhost"
+	if err := tt.Click("保存线路"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if svc.current != "https://one.example" || a.huangguoURL != svc.current || a.huangguoEditor == nil {
+		t.Fatal("非法编辑污染了当前配置或丢弃了编辑草稿")
+	}
+	a.huangguoEditor.route.Name, a.huangguoEditor.route.URL = "新主线", "https://two.example/"
+	a.huangguoRefreshing = true
+	if err := tt.Click("保存线路"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.huangguoEditor != nil || a.huangguoRefreshing || svc.current != "https://two.example" || a.huangguoURL != svc.current || a.huangguoRoutes[0].Name != "新主线" {
+		t.Fatal("保存后没有应用规范化线路或清除过时的刷新状态")
+	}
+}
+
+// TestHuangguoRuntimeUsesProjectRoot 验证包目录中的测试也将临时文件写到项目根 runtime。
+func TestHuangguoRuntimeUsesProjectRoot(t *testing.T) {
+	dir := filepath.ToSlash(huangguoRuntimeDir())
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir != filepath.ToSlash(filepath.Join(root, "runtime", "huangguo")) || strings.Contains(dir, "/internal/app/runtime/") {
+		t.Fatalf("黄果运行目录不在项目 runtime: %s", dir)
+	}
+}
+
+// TestHuangguoInvalidSavedRouteCanBeRepaired 验证损坏的持久线路仍能从设置页修复。
+func TestHuangguoInvalidSavedRouteCanBeRepaired(t *testing.T) {
+	a := &app{mode: modeHuangguo, huangguoURL: "http://invalid.example", huangguoRoutes: []huangguo.Route{{Name: "待修复", URL: "http://invalid.example", Kind: "content"}}}
+	h := a.ensureHuangguo()
+	if h.svc != nil || h.err == "" {
+		t.Fatal("非法持久配置没有被拒绝")
+	}
+	if err := a.huangguoSaveRoute("http://invalid.example", huangguo.Route{Name: "已修复", URL: "https://fixed.example", Kind: "content"}); err != nil {
+		t.Fatal(err)
+	}
+	if h.svc == nil || h.err != "" || a.huangguoURL != "https://fixed.example" {
+		t.Fatal("有效线路无法恢复已初始化失败的客户端")
+	}
+}
+
 // TestHuangguoRouteSwitchRetainsEpisodePosition 验证手动切线重新解析同集并保留进度。
 func TestHuangguoRouteSwitchRetainsEpisodePosition(t *testing.T) {
 	svc := &huangguoTestService{current: "https://one.example", routes: []huangguo.Route{{Name: "一号", URL: "https://one.example", Kind: "content"}, {Name: "二号", URL: "https://two.example", Kind: "content"}}}
@@ -117,5 +184,49 @@ func TestHuangguoRouteSwitchRetainsEpisodePosition(t *testing.T) {
 	}
 	if !hp.paused || hp.pl.vp.Playing() {
 		t.Fatal("切换线路后丢失暂停状态")
+	}
+}
+
+// TestDramaEpisodesCompleteInOwnedBackgroundState 验证切平台后分集响应不会丢失或启动另一来源的播放。
+func TestDramaEpisodesCompleteInOwnedBackgroundState(t *testing.T) {
+	started, finish := make(chan struct{}), make(chan struct{})
+	svc := &stubHGService{episodesFn: func(context.Context, string) ([]hg.Episode, error) {
+		close(started)
+		<-finish
+		return []hg.Episode{{ID: "one", Index: 1}}, nil
+	}}
+	red, yellow := newHGApp(hg.Config{}), newHGApp(hg.Config{})
+	red.svc = svc
+	yellow.source = hub.Huangguo
+	hp := &hgPlayer{series: hg.Series{ID: "42"}}
+	red.player = hp
+	a := &app{mode: modeHongguo, hg: red, posted: make(chan func(), 8), dramaModes: map[appMode]*hgApp{modeHongguo: red, modeHuangguo: yellow}}
+	a.hgFetchPlayerEpisodes(hp)
+	<-started
+	a.mode, a.hg = modeHuangguo, yellow
+	close(finish)
+	drainPost(t, a)
+	if hp.listLoading || len(hp.episodes) != 1 || yellow.player != nil {
+		t.Fatalf("后台分集响应未更新所属状态: loading=%v eps=%v", hp.listLoading, hp.episodes)
+	}
+}
+
+// TestDramaFilterResponseCannotResetAnotherSource 验证旧平台筛选面板响应不会清空当前平台结果。
+func TestDramaFilterResponseCannotResetAnotherSource(t *testing.T) {
+	started, finish := make(chan struct{}), make(chan struct{})
+	red, yellow := newHGApp(hg.Config{}), newHGApp(hg.Config{})
+	red.svc = &stubHGService{filterPanelFn: func(context.Context, string) ([]hg.FilterRow, error) { close(started); <-finish; return nil, nil }}
+	yellow.source = hub.Huangguo
+	yellow.svc = &fakeHGService{}
+	yellow.filterResult.items = []hg.Series{{ID: "keep"}}
+	yellow.filterResult.loaded = true
+	a := &app{mode: modeHongguo, hg: red, posted: make(chan func(), 8), dramaModes: map[appMode]*hgApp{modeHongguo: red, modeHuangguo: yellow}}
+	a.hgLoadFilterPanel("")
+	<-started
+	a.mode, a.hg = modeHuangguo, yellow
+	close(finish)
+	drainPost(t, a)
+	if len(yellow.filterResult.items) != 1 || yellow.filterResult.items[0].ID != "keep" {
+		t.Fatal("旧平台回调清空了当前黄果筛选结果")
 	}
 }
