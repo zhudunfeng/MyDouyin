@@ -5,3 +5,11 @@ build.noindex/
 .wrangler/
 .DS_Store
 /douyin
+
+
+### ai 
+.codegraph/
+.agents
+.codex
+.trellis
+skills-lock.json
