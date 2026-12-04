@@ -87,7 +87,9 @@ object CoreBridge {
 ## 5. 核心领域 JSON 模型
 
 ### `Mode`
-`"tvbox" | "bili" | "hongguo" | "renren" | "youtube" | "douyin" | "tiktok"`
+`"tvbox" | "bili" | "hongguo" | "huangguo" | "renren" | "youtube" | "douyin" | "tiktok"`
+
+`huangguo` 是匿名的 MyHuangguo 黄果短剧模式。公开解析依据 UAV-Downloader 固定版本，当前支持 AI 短剧、AI 漫剧、搜索、详情、分集、原生 HLS 播放和本地收藏/历史；评论、弹幕和账号登录返回独立的 `huangguo_*_unsupported` 错误码，不宣称支持未提供的协议。
 
 ### `ModeInfo`
 ```json
@@ -265,7 +267,7 @@ object CoreBridge {
 | 方法与路径 | 说明 |
 |---|---|
 | `GET /api/v1/health` | 返回 `{ok:true, version, remoteWebUrl, companionOnline}` |
-| `GET /api/v1/modes` | 返回 `{modes: ModeInfo[]}`（固定 7 个，含强调色与登录状态） |
+| `GET /api/v1/modes` | 返回 `{modes: ModeInfo[]}`（固定 8 个，含强调色与登录状态） |
 | `GET /api/v1/image?url=...&source=...` | 图片防盗链/代理透传（自动带 Referer、海外代理，红果 HEIC 可透传原始字节或降级转 JPEG） |
 | `GET /api/v1/modes/{mode}/channels` | 获取该模式子频道列表 |
 | `GET /api/v1/modes/{mode}/feed?channel=&cursor=&filter=` | 获取该模式书架/网格/短视频流；`filter` 为 URL 编码的 `k=v&...` |
@@ -293,7 +295,7 @@ object CoreBridge {
 | `GET /api/v1/auth/{mode}/qr/poll?sessionId=` | 轮询扫码结果 `{status,account,message}` |
 | `POST /api/v1/auth/{mode}/import` | 导入 Cookie/Session JSON |
 | `POST /api/v1/auth/{mode}/logout` | 退出该模式登录 |
-| `GET /api/v1/settings` / `PUT /api/v1/settings` | 读写电视端设置（主题、代理、跳过直播、连播、弹幕密度/字号/透明度/区域、字幕开关/双语/字号、OLED纯黑氛围光、片头片尾跳过、TikTok区域、默认模式） |
+| `GET /api/v1/settings` / `PUT /api/v1/settings` | 读写电视端设置（主题、代理、跳过直播、连播、弹幕密度/字号/透明度/区域、字幕开关/双语/字号、OLED纯黑氛围光、片头片尾跳过、TikTok区域、默认模式、黄果访问链路） |
 | `POST /api/v1/native/proxy` | Kotlin 同步 Android 系统代理 `{proxyUrl:"..."}` |
 | `GET /api/v1/companion/discover` | 局域网 mDNS 发现桌面/NAS 伴侣 `{peers:[]}` |
 | `POST /api/v1/companion/pair` | 输入/扫码配对 `{host,port,code}` → `{paired,peerId,peerName}` |
@@ -302,6 +304,10 @@ object CoreBridge {
 | `DELETE /api/v1/companion/pair` | 解除配对 |
 | `WS /api/v1/events` | Go → TV UI 实时推送事件（见下方） |
 | `WS /api/v1/native/bridge` | Go → Android 原生能力反向 RPC（`webview.eval` 等） |
+
+### 黄果访问链路设置
+
+设置对象增加 `huangguoBaseUrl` 字符串与 `huangguoRoutes` 数组。数组每项为 `{name,url,kind}`，`kind` 取 `content`、`entry` 或 `publication`。地址由解析器统一校验为 HTTPS 根地址，发布页不能直接作为当前内容链路。`PUT /api/v1/settings` 成功后配置持久化，并应用到已经初始化的黄果客户端；后续播放请求使用当前选择，原有收藏与分集进度保留。非法配置返回 `huangguo_routes_invalid` 并保留原配置。Android 的「设置 → 黄果短剧线路」提供选择和逐行编辑，手机助手的搜索来源也包括黄果。
 
 ### `WS /api/v1/events` 推送帧格式
 ```json

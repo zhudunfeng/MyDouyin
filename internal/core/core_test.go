@@ -23,6 +23,8 @@ import (
 
 func startCore(t *testing.T, cfg Config) *Core {
 	t.Helper()
+	// Windows 的配置目录由 APPDATA 决定，测试须隔离到临时目录。
+	t.Setenv("APPDATA", t.TempDir())
 	c, err := Start(t.TempDir(), t.TempDir(), cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +110,7 @@ func TestAPIRequiresTheTokenAndAnswersTheEnvelope(t *testing.T) {
 	}
 	var ms struct{ Modes []ModeInfo }
 	call(t, c, "GET", "/api/v1/modes", nil, &ms)
-	if len(ms.Modes) != 7 || ms.Modes[0].ID != ModeTVBox || ms.Modes[0].AccentColor != "#0EA5E9" {
+	if len(ms.Modes) != 8 || ms.Modes[0].ID != ModeTVBox || ms.Modes[0].AccentColor != "#0EA5E9" {
 		t.Fatalf("modes = %+v", ms.Modes)
 	}
 	if st := call(t, c, "GET", "/api/v1/modes/nope/feed", nil, &env); st != 404 || env.Error.Code != "not_found" {

@@ -519,7 +519,7 @@ func (h *hgApp) savedPosition(seriesID string, ep hg.Episode) time.Duration {
 
 // hgPlaying reports whether MyHongguo currently shows the episode player page.
 func (a *app) hgPlaying() bool {
-	if a.mode != modeHongguo || a.hg == nil {
+	if !a.isDramaMode() || a.hg == nil {
 		return false
 	}
 	top := a.hg.top()

@@ -892,6 +892,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 服务器确认黄果线路配置后才更新页面，非法地址保留原配置。 */
+    fun updateHuangguoRoutes(routes: List<dev.margbug.mydouyin.tv.core.HuangguoRoute>, current: String) {
+        val c = client ?: return
+        val next = settings.copy(huangguoRoutes = routes, huangguoBaseUrl = current)
+        viewModelScope.launch {
+            runCatching { c.saveSettings(next) }.onSuccess {
+                settings = it
+                invalidateMode(Mode.HUANGGUO)
+                showToast("黄果线路配置已保存")
+            }.onFailure(::showError)
+        }
+    }
+
     private suspend fun refreshAuth() {
         val c = client ?: return
         runCatching { c.authStatus() }.onSuccess { auth = it }

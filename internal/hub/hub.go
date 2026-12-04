@@ -14,16 +14,17 @@ import (
 type Source string
 
 const (
-	Douyin  Source = "douyin"
-	Hongguo Source = "hongguo"
-	TikTok  Source = "tiktok"
-	Bili    Source = "bili"
-	YouTube Source = "youtube"
-	Renren  Source = "renren"
-	TVBox   Source = "tvbox"
+	Douyin   Source = "douyin"
+	Hongguo  Source = "hongguo"
+	Huangguo Source = "huangguo" // 黄果短剧的独立收藏、搜索与观看来源。
+	TikTok   Source = "tiktok"
+	Bili     Source = "bili"
+	YouTube  Source = "youtube"
+	Renren   Source = "renren"
+	TVBox    Source = "tvbox"
 )
 
-var allSources = []Source{Douyin, Hongguo, TikTok, Bili, YouTube, Renren, TVBox}
+var allSources = []Source{Douyin, Hongguo, Huangguo, TikTok, Bili, YouTube, Renren, TVBox}
 
 // Sources is every mode the hub can list, in the order the UI shows them.
 func Sources() []Source { return append([]Source(nil), allSources...) }
@@ -33,6 +34,8 @@ func (s Source) Label() string {
 	switch s {
 	case Hongguo:
 		return "红果"
+	case Huangguo:
+		return "黄果"
 	case TikTok:
 		return "TikTok"
 	case Bili:

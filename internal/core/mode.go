@@ -122,13 +122,14 @@ func (base) Close()                                     {}
 
 // modeMeta is each mode's static card.
 var modeMeta = map[Mode]ModeInfo{
-	ModeTVBox:   {ID: ModeTVBox, Name: "MyTV", Label: "影视", AccentColor: "#0EA5E9"},
-	ModeBili:    {ID: ModeBili, Name: "MyBili", Label: "B站", AccentColor: "#FB7299"},
-	ModeHongguo: {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", AccentColor: "#FF4D4F", IsVertical: true},
-	ModeRenren:  {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", AccentColor: "#00B2FF"},
-	ModeYouTube: {ID: ModeYouTube, Name: "MyYouTube", Label: "YouTube", AccentColor: "#FF0033"},
-	ModeDouyin:  {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", AccentColor: "#FE2C55", IsVertical: true},
-	ModeTikTok:  {ID: ModeTikTok, Name: "MyTikTok", Label: "TikTok", AccentColor: "#25F4EE", IsVertical: true},
+	ModeTVBox:    {ID: ModeTVBox, Name: "MyTV", Label: "影视", AccentColor: "#0EA5E9"},
+	ModeBili:     {ID: ModeBili, Name: "MyBili", Label: "B站", AccentColor: "#FB7299"},
+	ModeHongguo:  {ID: ModeHongguo, Name: "MyHongguo", Label: "红果短剧", AccentColor: "#FF4D4F", IsVertical: true},
+	ModeHuangguo: {ID: ModeHuangguo, Name: "MyHuangguo", Label: "黄果短剧", AccentColor: "#F59E0B", IsVertical: true},
+	ModeRenren:   {ID: ModeRenren, Name: "MyRenren", Label: "人人视频", AccentColor: "#00B2FF"},
+	ModeYouTube:  {ID: ModeYouTube, Name: "MyYouTube", Label: "YouTube", AccentColor: "#FF0033"},
+	ModeDouyin:   {ID: ModeDouyin, Name: "MyDouyin", Label: "抖音", AccentColor: "#FE2C55", IsVertical: true},
+	ModeTikTok:   {ID: ModeTikTok, Name: "MyTikTok", Label: "TikTok", AccentColor: "#25F4EE", IsVertical: true},
 }
 
 // sessionFiles is where each mode that signs in keeps its login, relative to

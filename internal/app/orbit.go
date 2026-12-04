@@ -940,7 +940,7 @@ func (a *app) topRight(c *ui.Context) {
 					a.openActiveLogin()
 				}
 			}
-		} else if a.mode == modeHongguo && a.hg != nil {
+		} else if a.isDramaMode() && a.hg != nil {
 			a.hgAccountCapsule(c, nameW)
 		} else if a.mode == modeBili && a.bili != nil {
 			b := a.bili

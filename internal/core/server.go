@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -716,6 +717,15 @@ func (c *Core) applySettings(patch []byte) (Settings, error) {
 		for _, l := range c.modes {
 			if a := l.loaded(); a != nil {
 				_ = a.SetProxy(cur.ProxyURL)
+			}
+		}
+	}
+	if old.HuangguoBaseURL != cur.HuangguoBaseURL || !slices.Equal(old.HuangguoRoutes, cur.HuangguoRoutes) {
+		if mode := c.modes[ModeHuangguo]; mode != nil {
+			if h, ok := mode.loaded().(*huangguoMode); ok {
+				if err := h.configureRoutes(cur.HuangguoRoutes, cur.HuangguoBaseURL); err != nil {
+					return cur, err
+				}
 			}
 		}
 	}

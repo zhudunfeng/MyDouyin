@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -196,6 +197,7 @@ type hgPage struct {
 
 // hgApp holds lazily initialized MyHongguo state, caches, and services.
 type hgApp struct {
+	source hub.Source // 内容来源，零值兼容红果测试。
 	svc  hg.Service
 	hist *hg.HistoryStore
 	cfg  hg.Config
@@ -311,6 +313,7 @@ func (h *hgApp) initImages(a *app) {
 		return svc.Image(ctx, rawURL)
 	}, a.post)
 	h.img.cacheDir = a.coverCacheDir()
+	if h.source == hub.Huangguo { h.img.cacheDir = filepath.Join(huangguoRuntimeDir(), "covers") }
 	if a.win != nil {
 		h.img.releasePixels = true
 	}
@@ -553,7 +556,7 @@ func (a *app) hgRefreshRoot() {
 }
 
 func (a *app) hgRetryIfErrored() {
-	if a.mode != modeHongguo || a.hg == nil || a.hg.svc == nil {
+	if !a.isDramaMode() || a.hg == nil || a.hg.svc == nil {
 		return
 	}
 	h := a.hg
@@ -626,7 +629,7 @@ func (a *app) hgSelectDiscoverChannel(ch string) {
 }
 
 func (a *app) hgPrefetchDiscoverCovers(h *hgApp, channel string) {
-	if a.mode != modeHongguo || h == nil || h.img == nil {
+	if !a.isDramaMode() || h == nil || h.img == nil {
 		return
 	}
 	l := h.discoverList(channel)
@@ -767,7 +770,7 @@ func (a *app) hgSearch(query string) {
 		return
 	}
 	if a.hub != nil {
-		a.hub.RecordSearch(q, hub.Hongguo)
+		a.hub.RecordSearch(q, a.currentHubSource())
 	}
 	h := a.ensureHG()
 	a.query = q
@@ -837,7 +840,7 @@ func (a *app) hgLoadSearch(p *hgPage) {
 			l.appendUnique(page.Items)
 			l.hasMore = page.HasMore && page.Cursor != "" && page.Cursor != cursor
 			l.cursor = page.Cursor
-			if cursor == "" && l.hasMore && a.mode == modeHongguo && h.top() == p && s.filter == filter {
+			if cursor == "" && l.hasMore && a.isDramaMode() && h.top() == p && s.filter == filter {
 				a.hgLoadSearch(p)
 			}
 		})

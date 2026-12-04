@@ -29,10 +29,13 @@ const (
 	modeYouTube
 	modeRenren
 	modeTVBox
+	modeHuangguo // 黄果短剧，追加枚举以保持既有模式编号。
 )
 
 func (m appMode) String() string {
 	switch m {
+	case modeHuangguo:
+		return "huangguo"
 	case modeHongguo:
 		return "hongguo"
 	case modeTikTok:
@@ -51,6 +54,8 @@ func (m appMode) String() string {
 
 func parseAppMode(s string) appMode {
 	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "huangguo":
+		return modeHuangguo
 	case "hongguo":
 		return modeHongguo
 	case "tiktok":
@@ -75,6 +80,8 @@ func (a *app) isShortVideo() bool {
 
 func (a *app) windowTitle() string {
 	switch a.mode {
+	case modeHuangguo:
+		return "MyHuangguo"
 	case modeHongguo:
 		return "MyHongguo"
 	case modeTikTok:
@@ -93,6 +100,8 @@ func (a *app) windowTitle() string {
 
 func (a *app) brandLogo() *ui.Bitmap {
 	switch a.mode {
+	case modeHuangguo:
+		return huangguoLogo
 	case modeHongguo:
 		return hongguoLogo
 	case modeTikTok:
@@ -131,6 +140,7 @@ func (a *app) hgConfig() hg.Config {
 // into MyHongguo mode, or for a timed check of reservations still to come
 // (hgReleaseTick). Staying in MyDouyin mode without them never calls this.
 func (a *app) ensureHG() *hgApp {
+	if a.mode == modeHuangguo { return a.ensureHuangguo() }
 	if a.hg != nil {
 		return a.hg
 	}
@@ -185,6 +195,7 @@ func (a *app) ensureHG() *hgApp {
 // reconfigureHG applies updated Hongguo settings when the service is already
 // initialized, leaving pure Douyin sessions untouched.
 func (a *app) reconfigureHG() {
+	if a.mode == modeHuangguo { a.huangguoApplyRoutes(); return }
 	if a.hg == nil {
 		return
 	}
@@ -587,7 +598,7 @@ func (a *app) switchMode(next appMode) {
 		a.photos.clear()
 		a.mainVideo.hide()
 		a.mainVideo.player = nil
-	case a.mode == modeHongguo:
+	case a.isDramaMode():
 		a.hgSuspend()
 	case a.mode == modeBili:
 		a.biliSuspend()
@@ -604,7 +615,10 @@ func (a *app) switchMode(next appMode) {
 		a.swapVideoState(next == modeTikTok)
 	}
 	leftYouTube := a.mode == modeYouTube && next != modeYouTube
+	// 每个平台保留独立短剧状态，旧请求只更新各自状态。
+	a.stashDramaState()
 	a.mode = next
+	if a.isDramaMode() { a.hg = a.dramaModes[next] } else { a.hg = a.dramaModes[modeHongguo] }
 	if leftYouTube {
 		a.ytWeb.touch() // shorten idle timeout after leaving YouTube
 	}
@@ -612,9 +626,10 @@ func (a *app) switchMode(next appMode) {
 		a.win.SetTitle(a.windowTitle())
 	}
 	switch next {
-	case modeHongguo:
+	case modeHongguo, modeHuangguo:
 		a.ensureHG()
 		a.hgEnsureActiveLoaded()
+		a.stashDramaState()
 	case modeBili:
 		a.ensureBili()
 		a.biliEnsureActiveLoaded()
@@ -764,6 +779,7 @@ func (a *app) brandMenu(c *ui.Context, x float32) {
 			subtitle: "TVBox 订阅 · T4 / CMS · 直播",
 			hint:     onOff(runtime.GOOS == "darwin", "⌘7", "Ctrl+7"),
 		},
+		{mode: modeHuangguo, icon: huangguoLogo, title: "MyHuangguo", subtitle: "黄果短剧 · 原生播放 · 线路切换", hint: onOff(runtime.GOOS == "darwin", "⌘8", "Ctrl+8")},
 	}
 
 	ui.Column(c.Key("brand-menu")).Absolute().Top(50).Left(x).Width(272).Padding(6).Gap(4).Radius(14).

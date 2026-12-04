@@ -27,6 +27,7 @@ import (
 	"douyin/internal/bili"
 	"douyin/internal/dy"
 	"douyin/internal/hg"
+	"douyin/internal/huangguo"
 	"douyin/internal/hub"
 	"douyin/internal/media"
 	"douyin/internal/rr"
@@ -495,6 +496,14 @@ type app struct {
 	mode          appMode
 	brandMenuOpen bool
 	hg            *hgApp
+	dramaModes map[appMode]*hgApp // 各短剧模式的独立状态。
+	huangguoURL string // 黄果手动选定地址。
+	huangguoRoutes []huangguo.Route // 页面维护的黄果候选线路。
+	huangguoDraft string // 新线路输入内容。
+	huangguoDraftBox ui.Handle // 新线路输入框焦点。
+	huangguoRefreshing bool // 官方线路刷新是否进行中。
+	huangguoRefreshGen uint64 // 过滤过时的线路刷新响应。
+	newHuangguoService func(huangguo.Config) (hg.Service,error) // 可替换的黄果服务工厂。
 	bili          *biliApp
 	yt            *ytApp
 	ytWeb         ytWeb
@@ -2018,7 +2027,7 @@ func (a *app) escape() {
 		a.settingsOpen = false
 		return
 	}
-	if a.mode == modeHongguo {
+	if a.isDramaMode() {
 		if a.hgCloseAuthDialogs() {
 			return
 		}
@@ -3792,7 +3801,7 @@ func Run() error {
 		a.win.OnBlur(a.sendWatchedNow)
 		a.win.OnClosed(func() {
 			stopReleases()
-			a.hgClose()
+			a.closeDramaModes()
 			a.biliClose()
 			a.ytClose()
 			a.rrClose()
@@ -3829,7 +3838,7 @@ func Run() error {
 			a.syncAlwaysOnTop()
 		})
 		switch a.mode {
-		case modeHongguo:
+		case modeHongguo, modeHuangguo:
 			a.ensureHG()
 			a.hgEnsureActiveLoaded()
 		case modeBili:

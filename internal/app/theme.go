@@ -127,6 +127,7 @@ var (
 var (
 	douyinAccent  = ui.Hex("#fe2c55")
 	hongguoAccent = ui.Hex("#ff4d3d")
+	huangguoAccent = ui.Hex("#E7AA20") // 黄果模式强调色。
 	biliAccent    = ui.Hex("#fb7299")
 	youtubeAccent = ui.Hex("#ff0033")
 	renrenAccent  = ui.Hex("#0a84ff")
@@ -140,6 +141,8 @@ var (
 func paletteFor(dark bool, mode appMode) palette {
 	p := onOff(dark, darkPal, lightPal)
 	switch mode {
+	case modeHuangguo:
+		p.accent = huangguoAccent
 	case modeHongguo:
 		p.accent = hongguoAccent
 	case modeBili:

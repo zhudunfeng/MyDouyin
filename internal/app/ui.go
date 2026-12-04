@@ -92,7 +92,7 @@ func (a *app) view(c *ui.Context) {
 	a.mainVideo.begin(a.win)
 	defer a.mainVideo.end()
 	switch a.mode {
-	case modeHongguo:
+	case modeHongguo, modeHuangguo:
 		a.mainVideo.off = !a.hgPlaying() || a.settingsOpen || a.upd.dialogOpen || a.brandMenuOpen || a.hgModalOpen() || a.picViewer.open
 	case modeBili:
 		a.mainVideo.off = !(a.biliPlaying() || a.biliLivePlaying()) || a.settingsOpen || a.upd.dialogOpen || a.brandMenuOpen || a.biliModalOpen() || a.picViewer.open
@@ -119,8 +119,8 @@ func (a *app) view(c *ui.Context) {
 
 	liveInputFocused := a.isShortVideo() && a.liveChat != nil && c.Focused(a.liveChat.input)
 	commentInputFocused := a.isShortVideo() && a.sheet != nil && a.sheet.tab == sheetTabComments && (c.Focused(a.sheet.draft.input) || a.sheet.draft.emojiOpen)
-	settingsInputFocused := c.Focused(a.hgSignerURLBox) || c.Focused(a.hgSignerTokenBox) || c.Focused(a.dmBlockBox)
-	hgSearchFocused := a.mode == modeHongguo && a.hg != nil && c.Focused(a.hg.searchBox)
+	settingsInputFocused := c.Focused(a.hgSignerURLBox) || c.Focused(a.hgSignerTokenBox) || c.Focused(a.dmBlockBox) || c.Focused(a.huangguoDraftBox)
+	hgSearchFocused := a.isDramaMode() && a.hg != nil && c.Focused(a.hg.searchBox)
 	biliSearchFocused := a.mode == modeBili && a.bili != nil && c.Focused(a.bili.searchBox)
 	biliPlayerInputFocused := a.mode == modeBili && a.bili != nil &&
 		((a.bili.player != nil && (c.Focused(a.bili.player.dmInputBox) || c.Focused(a.bili.player.cmInputBox))) ||
@@ -140,6 +140,7 @@ func (a *app) view(c *ui.Context) {
 		c.OnShortcut(ui.Cmd, ui.Key5, func() { a.switchMode(modeYouTube) })
 		c.OnShortcut(ui.Cmd, ui.Key6, func() { a.switchMode(modeRenren) })
 		c.OnShortcut(ui.Cmd, ui.Key7, func() { a.switchMode(modeTVBox) })
+		c.OnShortcut(ui.Cmd, ui.Key8, func() { a.switchMode(modeHuangguo) })
 	}
 	if a.isShortVideo() && !modalOpen && !textFocused {
 		onArrow(c, ui.KeyDown, true, func() { a.step(1) })
@@ -188,7 +189,7 @@ func (a *app) view(c *ui.Context) {
 		}
 	}
 	root.Children(func() {
-		if a.mode == modeHongguo {
+		if a.isDramaMode() {
 			a.hgView(c)
 			return
 		}
@@ -344,7 +345,7 @@ func (a *app) view(c *ui.Context) {
 	if a.isShortVideo() && c.Focused(a.searchBox) && !a.isHome(p) {
 		a.searchList(c)
 	}
-	if a.mode == modeHongguo && a.hg != nil && c.Focused(a.hg.searchBox) && !a.isHGOrbit() {
+	if a.isDramaMode() && a.hg != nil && c.Focused(a.hg.searchBox) && !a.isHGOrbit() {
 		a.hgSearchList(c)
 	}
 	if a.mode == modeBili && a.bili != nil && c.Focused(a.bili.searchBox) {
@@ -368,7 +369,7 @@ func (a *app) view(c *ui.Context) {
 		}
 		a.loginPanel(c)
 	}
-	if a.mode == modeHongguo {
+	if a.isDramaMode() {
 		a.hgLoginDialog(c)
 		a.hgAccountDialog(c)
 	}
@@ -2034,7 +2035,7 @@ func (a *app) fitZoom() float32 {
 // showsPlayer tells whether the mode plays a video, which 网页全屏 fills.
 func (a *app) showsPlayer() bool {
 	switch a.mode {
-	case modeHongguo:
+	case modeHongguo, modeHuangguo:
 		return a.hgPlaying()
 	case modeBili:
 		return a.biliPlaying() || a.biliLivePlaying()

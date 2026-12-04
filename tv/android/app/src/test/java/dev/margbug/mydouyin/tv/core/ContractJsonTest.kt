@@ -12,6 +12,17 @@ import org.junit.Test
 
 /** Every JSON example in docs/tv-core-contract.md must decode into the shell's models. */
 class ContractJsonTest {
+    /** 黄果模式及可配置链路在 Go 和 Android 之间完整往返。 */
+    @Test
+    fun huangguoModeAndRouteSettingsRoundTrip() {
+        val card = CoreJson.decodeFromString(MediaCard.serializer(), """{"source":"huangguo","id":"42","title":"测试短剧"}""")
+        assertEquals(Mode.HUANGGUO, card.source)
+        val settings = CoreJson.decodeFromString(TvSettings.serializer(), """{"defaultMode":"huangguo","huangguoBaseUrl":"https://route.example","huangguoRoutes":[{"name":"测试线路","url":"https://route.example","kind":"content"}]}""")
+        assertEquals("https://route.example", settings.huangguoBaseUrl)
+        assertEquals("测试线路", settings.huangguoRoutes.single().name)
+        assertEquals(settings, CoreJson.decodeFromString(TvSettings.serializer(), CoreJson.encodeToString(TvSettings.serializer(), settings)))
+    }
+
     private val blocks: List<String> by lazy {
         val doc = generateSequence(File("").absoluteFile) { it.parentFile }
             .map { File(it, "docs/tv-core-contract.md") }

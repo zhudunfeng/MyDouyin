@@ -8,21 +8,22 @@ import (
 // The types here are the JSON of docs/tv-core-contract.md §5, field for
 // field: the Kotlin app decodes them by these names.
 
-// Mode is one of the seven modes, by the id the contract gives it.
+// Mode 是接口契约中八种视频来源的标识。
 type Mode string
 
 const (
-	ModeTVBox   Mode = "tvbox"
-	ModeBili    Mode = "bili"
-	ModeHongguo Mode = "hongguo"
-	ModeRenren  Mode = "renren"
-	ModeYouTube Mode = "youtube"
-	ModeDouyin  Mode = "douyin"
-	ModeTikTok  Mode = "tiktok"
+	ModeTVBox    Mode = "tvbox"
+	ModeBili     Mode = "bili"
+	ModeHongguo  Mode = "hongguo"
+	ModeHuangguo Mode = "huangguo" // 黄果独立短剧模式。
+	ModeRenren   Mode = "renren"
+	ModeYouTube  Mode = "youtube"
+	ModeDouyin   Mode = "douyin"
+	ModeTikTok   Mode = "tiktok"
 )
 
 // modes is every mode, in the order the TV shows them.
-var modes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeRenren, ModeYouTube, ModeDouyin, ModeTikTok}
+var modes = []Mode{ModeTVBox, ModeBili, ModeHongguo, ModeHuangguo, ModeRenren, ModeYouTube, ModeDouyin, ModeTikTok}
 
 func parseMode(s string) (Mode, bool) {
 	for _, m := range modes {

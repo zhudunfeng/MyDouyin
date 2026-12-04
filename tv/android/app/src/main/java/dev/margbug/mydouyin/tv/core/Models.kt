@@ -35,6 +35,8 @@ enum class Mode(
     @SerialName("tvbox") TVBOX("MyTV", "影视", 0xFF7C5CFF, false, R.drawable.mode_tvbox),
     @SerialName("bili") BILI("MyBili", "哔哩哔哩", 0xFFFB7299, false, R.drawable.mode_bili),
     @SerialName("hongguo") HONGGUO("MyHongguo", "红果短剧", 0xFFFF4D3D, true, R.drawable.mode_hongguo),
+    /** 黄果独立的匿名短剧模式。 */
+    @SerialName("huangguo") HUANGGUO("MyHuangguo", "黄果短剧", 0xFFF59E0B, true, R.drawable.mode_huangguo),
     @SerialName("renren") RENREN("MyRenren", "人人视频", 0xFF0A84FF, false, R.drawable.mode_renren),
     @SerialName("youtube") YOUTUBE("MyYouTube", "YouTube", 0xFFFF0033, false, R.drawable.mode_youtube),
     @SerialName("douyin") DOUYIN("MyDouyin", "抖音", 0xFFFE2C55, true, R.drawable.mode_douyin),
@@ -477,6 +479,21 @@ data class TvSettings(
     val skipIntroOutro: Boolean = true,
     val tiktokRegion: String = "US",
     val defaultMode: Mode = Mode.TVBOX,
+    /** 用户手动选择的黄果访问链路。 */
+    val huangguoBaseUrl: String = "",
+    /** 设置页可编辑的黄果访问链路列表。 */
+    val huangguoRoutes: List<HuangguoRoute> = emptyList(),
+)
+
+/** 黄果线路，内容入口与地址发布页分开使用。 */
+@Serializable
+data class HuangguoRoute(
+    /** 用户可识别的线路名称。 */
+    val name: String = "",
+    /** HTTPS 根地址。 */
+    val url: String,
+    /** content 内容站、entry 入口页、publication 地址发布页。 */
+    val kind: String = "content",
 )
 
 @Serializable

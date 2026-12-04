@@ -49,10 +49,11 @@ type hgAccount interface {
 // local watch history (hongguo-history.json) and the official QR account.
 type hongguoMode struct {
 	base
-	e    *env
-	svc  hg.Service
-	hist *hg.HistoryStore
-	acct hgAccount
+	e      *env
+	svc    hg.Service
+	hist   *hg.HistoryStore
+	acct   hgAccount
+	source Mode // 共享短剧流程的数据来源；空值保持红果兼容。
 
 	series   *adaptCache[hg.Series]
 	episodes *adaptCache[[]hg.Episode]
@@ -83,6 +84,14 @@ func newHongguoMode(e *env) (adapter, error) {
 }
 
 func (h *hongguoMode) signedIn() bool { return h.acct != nil && h.acct.LoggedIn() }
+
+// sourceMode 返回当前短剧来源，避免复用流程时串写红果的封面和历史。
+func (h *hongguoMode) sourceMode() Mode {
+	if h.source != "" {
+		return h.source
+	}
+	return ModeHongguo
+}
 
 func (h *hongguoMode) Info(context.Context) ModeInfo {
 	return ModeInfo{Ready: true, SignedIn: h.signedIn()}
@@ -226,8 +235,8 @@ func (h *hongguoMode) card(s hg.Series) MediaCard {
 		badge = "待上线"
 	}
 	return MediaCard{
-		Source: ModeHongguo, ID: s.ID, Title: s.Title, Subtitle: s.DisplayStatus(),
-		Author: strings.Join(s.Actors, " "), Cover: h.e.ImageURL(ModeHongguo, s.CoverURL),
+		Source: h.sourceMode(), ID: s.ID, Title: s.Title, Subtitle: s.DisplayStatus(),
+		Author: strings.Join(s.Actors, " "), Cover: h.e.ImageURL(h.sourceMode(), s.CoverURL),
 		CoverFormat: hgCoverFormat(s.CoverURL), Aspect: Aspect3x4, Badge: badge, Score: s.Score,
 		TotalEpisodes: s.EpisodeCount, IsVertical: true, Extra: map[string]any{"contentType": s.ContentType},
 	}
@@ -427,12 +436,12 @@ func (h *hongguoMode) Play(ctx context.Context, scope *PlayScope, req PlayReques
 	}
 	out := PlaySession{
 		ID: s.ID, Title: s.Title, Author: strings.Join(s.Actors, " "),
-		Cover: h.e.ImageURL(ModeHongguo, s.CoverURL), IsVertical: true, AspectRatio: 9.0 / 16,
+		Cover: h.e.ImageURL(h.sourceMode(), s.CoverURL), IsVertical: true, AspectRatio: 9.0 / 16,
 		DurationSec: int(adaptFirstDur(pb.Duration, ep.Duration).Seconds()),
 		Routes:      []RouteRef{{ID: hgRoute, Name: "选集", Active: true}},
 		Episodes:    hgEpisodes(eps), CurrentEpisodeIndex: idx,
 		Danmaku: DanmakuInfo{Supported: true, Mode: "vod",
-			Endpoint: "/api/v1/danmaku?" + url.Values{"source": {string(ModeHongguo)}, "id": {s.ID}, "ep": {strconv.Itoa(idx)}}.Encode()},
+			Endpoint: "/api/v1/danmaku?" + url.Values{"source": {string(h.sourceMode())}, "id": {s.ID}, "ep": {strconv.Itoa(idx)}}.Encode()},
 		Actions: PlayActions{CanCollect: true, Collected: h.hist.IsFavorited(s.ID)},
 	}
 	out.Subtitle = out.Episodes[idx].Title
@@ -759,7 +768,7 @@ func (h *hongguoMode) Recent(context.Context) ([]hub.Item, error) {
 	out := make([]hub.Item, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, hub.Item{
-			Source: hub.Hongguo, ID: e.SeriesID, Episode: e.EpisodeIndex, Title: e.Title,
+			Source: hubSource(h.sourceMode()), ID: e.SeriesID, Episode: e.EpisodeIndex, Title: e.Title,
 			Cover: e.CoverURL, Progress: e.Position, WatchedAt: e.UpdatedAt,
 		})
 	}

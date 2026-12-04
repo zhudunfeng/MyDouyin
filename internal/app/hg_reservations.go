@@ -325,6 +325,7 @@ func (a *app) hgWatchReleases() (stop func()) {
 // hgReleaseTick is a timed check. Outside 红果 it starts 红果's service for
 // it, but only once there are reservations still to come.
 func (a *app) hgReleaseTick() {
+	if a.mode == modeHuangguo { return } // 黄果不调用红果预约轮询。
 	if a.hg == nil {
 		dir := a.hgDir()
 		if dir == "" {

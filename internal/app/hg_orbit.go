@@ -98,7 +98,7 @@ func hgOrbitLayout(w, h float32) []orbitCardRect {
 }
 
 func (a *app) isHGOrbit() bool {
-	return a.mode == modeHongguo && a.hg != nil && a.hg.root == hgRootOrbit && len(a.hg.stack) == 0
+	return a.isDramaMode() && a.hg != nil && a.hg.root == hgRootOrbit && len(a.hg.stack) == 0
 }
 
 func (h *hgApp) orbitStep() int {
@@ -323,7 +323,7 @@ func (a *app) onHGOrbitChannelLoaded(h *hgApp, channel string) {
 }
 
 func (a *app) hgPrefetchOrbitCovers(h *hgApp) {
-	if a.mode != modeHongguo || h == nil || h.img == nil {
+	if !a.isDramaMode() || h == nil || h.img == nil {
 		return
 	}
 	cards := h.currentOrbitCards()

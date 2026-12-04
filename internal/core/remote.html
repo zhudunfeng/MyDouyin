@@ -162,7 +162,7 @@ textarea{min-height:96px;resize:vertical}
     [].forEach.call(document.querySelectorAll('section'), function(s){ s.classList.toggle('on', s.id === b.dataset.t); });
   });
   // search
-  var modes = [['all','全部'],['tvbox','影视'],['bili','B站'],['hongguo','红果'],['renren','人人'],['youtube','YouTube'],['douyin','抖音'],['tiktok','TikTok']];
+  var modes = [['all','全部'],['tvbox','影视'],['bili','B站'],['hongguo','红果'],['huangguo','黄果'],['renren','人人'],['youtube','YouTube'],['douyin','抖音'],['tiktok','TikTok']];
   var mode = 'all';
   modes.forEach(function(m){
     var b = document.createElement('button'); b.textContent = m[1]; b.dataset.m = m[0];

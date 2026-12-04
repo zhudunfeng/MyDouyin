@@ -231,7 +231,7 @@ fun HistoryPane(vm: AppViewModel) {
     val isTv = LocalIsTv.current
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("继续观看 · 七端同步", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
+            Text("继续观看 · 全来源同步", style = MaterialTheme.typography.headlineSmall, color = TvColors.text)
             Spacer(Modifier.width(16.dp))
             if (isTv) KeyHint("长按 OK", "删除记录")
             else Text("长按删除", style = MaterialTheme.typography.labelSmall, color = TvColors.textDim)
@@ -307,8 +307,10 @@ fun SettingsPane(vm: AppViewModel) {
             item { SettingRow("代理", s.proxyUrl.ifEmpty { "跟随系统" } + " · 用手机修改") { vm.openPhoneRemote() } }
             item { SettingRow("TikTok 地区", s.tiktokRegion) { set { it.copy(tiktokRegion = cycle(listOf("US", "JP", "GB", "SG", "TW", "KR", "DE"), it.tiktokRegion)) } } }
             item { SettingRow("启动时进入", vm.modeInfo(s.defaultMode).label) { set { it.copy(defaultMode = cycle(Mode.entries, it.defaultMode)) } } }
+            item { SettingsHeader("黄果短剧线路") }
+            item { HuangguoRouteSettings(vm) }
             item { SettingsHeader("账号") }
-            items(Mode.entries.filter { it != Mode.TVBOX }, key = { "acct-${it.id}" }) { m -> // MyTV has no account
+            items(Mode.entries.filter { it != Mode.TVBOX && it != Mode.HUANGGUO }, key = { "acct-${it.id}" }) { m -> // MyTV 和黄果均没有已接入的账号。
                 val st = vm.auth.modes[m.id]
                 val info = vm.modeInfo(m)
                 val signedIn = st?.signedIn ?: info.signedIn
