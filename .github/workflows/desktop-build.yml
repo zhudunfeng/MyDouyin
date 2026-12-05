@@ -77,8 +77,17 @@ jobs:
             all)
               platforms='darwin/arm64,darwin/amd64,windows/amd64,linux/amd64'
               ;;
-            darwin-arm64|darwin-amd64|windows-amd64|linux-amd64)
-              platforms="${BUILD_TARGET/-/\/}"
+            darwin-arm64)
+              platforms='darwin/arm64'
+              ;;
+            darwin-amd64)
+              platforms='darwin/amd64'
+              ;;
+            windows-amd64)
+              platforms='windows/amd64'
+              ;;
+            linux-amd64)
+              platforms='linux/amd64'
               ;;
             *)
               echo '::error::[DESKTOP_BUILD_001] 不支持的桌面构建目标。'
