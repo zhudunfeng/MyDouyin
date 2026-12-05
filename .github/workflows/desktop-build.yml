@@ -1,0 +1,112 @@
+name: Desktop Build
+run-name: 桌面构建 · ${{ inputs.target }} · ${{ github.ref_name }}
+
+# 只允许在 Actions 页面或通过 workflow_dispatch API 手动发起构建。
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 构建目标（all 为全部桌面平台）
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - darwin-arm64
+          - darwin-amd64
+          - windows-amd64
+          - linux-amd64
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 构建桌面安装包
+    # DMG 制作和 macOS 临时签名需要 macOS，其他目标由现有脚本交叉编译。
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_CACHE: ${{ github.workspace }}/runtime/homebrew
+
+    steps:
+      - name: 检出所选分支的源码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: 准备项目临时目录
+        shell: bash
+        run: |
+          mkdir -p runtime/tmp runtime/go-build runtime/go-mod runtime/cache
+          # 源码快照和 Go 缓存统一写入项目 runtime 目录。
+          {
+            printf 'TMPDIR=%s\n' "$GITHUB_WORKSPACE/runtime/tmp"
+            printf 'GOTMPDIR=%s\n' "$GITHUB_WORKSPACE/runtime/tmp"
+            printf 'GOCACHE=%s\n' "$GITHUB_WORKSPACE/runtime/go-build"
+            printf 'GOMODCACHE=%s\n' "$GITHUB_WORKSPACE/runtime/go-mod"
+            printf 'XDG_CACHE_HOME=%s\n' "$GITHUB_WORKSPACE/runtime/cache"
+          } >> "$GITHUB_ENV"
+          echo '已准备桌面构建临时目录。'
+
+      - name: 安装项目指定的 Go 版本
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: 安装 Windows 安装包工具
+        if: inputs.target == 'all' || inputs.target == 'windows-amd64'
+        shell: bash
+        run: |
+          echo '正在准备 NSIS，用于生成 Windows 安装包。'
+          brew install nsis
+          makensis -VERSION
+
+      - name: 运行正式桌面打包脚本
+        shell: bash
+        env:
+          # 通过环境变量接收输入，避免将输入直接拼接成 shell 命令。
+          BUILD_TARGET: ${{ inputs.target }}
+          # 此密钥可选；未配置时 mygo 仍可构建普通安装包。
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          case "$BUILD_TARGET" in
+            all)
+              platforms='darwin/arm64,darwin/amd64,windows/amd64,linux/amd64'
+              ;;
+            darwin-arm64|darwin-amd64|windows-amd64|linux-amd64)
+              platforms="${BUILD_TARGET/-/\/}"
+              ;;
+            *)
+              echo '::error::[DESKTOP_BUILD_001] 不支持的桌面构建目标。'
+              exit 1
+              ;;
+          esac
+          echo "开始构建桌面应用，目标平台：$platforms"
+          ./scripts/build-release.sh --platform "$platforms" --keep 1
+
+      - name: 上传桌面安装包与校验信息
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: MyDouyin-desktop-${{ inputs.target }}-${{ github.run_number }}
+          # 上传安装包和归档，避免直接上传 .app 导致可执行权限丢失。
+          path: |
+            build.noindex/release-*/**/*.dmg
+            build.noindex/release-*/**/*.exe
+            build.noindex/release-*/**/*.tar.gz
+            build.noindex/release-*/**/*.zip
+            build.noindex/release-*/**/*.deb
+            build.noindex/release-*/**/*.rpm
+            build.noindex/release-*/**/*.delta
+            build.noindex/release-*/**/update-*.json
+            build.noindex/release-*/**/install.sh
+            build.noindex/release-*/**/install.ps1
+            build.noindex/release-*/**/PKGBUILD
+            build.noindex/release-*/**/SHA256SUMS
+            build.noindex/release-*/SOURCE_COMMIT
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
