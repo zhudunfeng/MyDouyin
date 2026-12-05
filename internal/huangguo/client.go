@@ -448,6 +448,60 @@ func (c *Client) PlaybackClient(episodeID string) *http.Client {
 	return &client
 }
 
+// Image 通过当前黄果线路请求普通公开封面，并保留 UAV 的公网与大小限制。
+func (c *Client) Image(ctx context.Context, rawURL string) ([]byte, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || !publicURL(u) {
+		return nil, failure("HG_IMAGE_URL", "封面地址不是公网 HTTPS 地址")
+	}
+	c.mu.RLock()
+	base := c.current
+	c.mu.RUnlock()
+	for redirects := 0; redirects < 6; redirects++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return nil, failure("HG_IMAGE_REQUEST", "封面请求地址无效")
+		}
+		req.Header.Set("User-Agent", "Mozilla/5.0")
+		req.Header.Set("Referer", strings.TrimRight(base, "/")+"/")
+		resp, err := c.http.Do(req)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, failure("HG_IMAGE_TRANSPORT", "黄果封面请求失败")
+		}
+		if resp.StatusCode >= 300 && resp.StatusCode <= 399 {
+			location := resp.Header.Get("Location")
+			resp.Body.Close()
+			if location == "" || redirects == 5 {
+				return nil, failure("HG_IMAGE_REDIRECT", "黄果封面重定向无效")
+			}
+			next, err := u.Parse(location)
+			if err != nil || !publicURL(next) {
+				return nil, failure("HG_IMAGE_REDIRECT_URL", "黄果封面重定向目标无效")
+			}
+			u = next
+			continue
+		}
+		data, err := readResponse(resp, 12<<20)
+		if err != nil {
+			return nil, err
+		}
+		contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+		detected := strings.ToLower(http.DetectContentType(data))
+		if !strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(detected, "image/") {
+			return nil, failure("HG_IMAGE_TYPE", "黄果封面不是公开图片")
+		}
+		log.Printf("黄果 HG_IMAGE_FETCH：已获取列表封面，大小=%d", len(data))
+		return data, nil
+	}
+	return nil, failure("HG_IMAGE_REDIRECT", "黄果封面重定向超过安全上限")
+}
+
 // Reconfigure 保留 hg.Service 兼容入口，黄果线路由 SetRoutes 独立维护。
 func (c *Client) Reconfigure(hg.Config) error { return nil }
 

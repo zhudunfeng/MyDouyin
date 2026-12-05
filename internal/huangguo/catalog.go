@@ -50,6 +50,126 @@ func attr(n *html.Node, key string) string {
 	return ""
 }
 
+// imageAttribute 按公开页面常见顺序读取图片地址属性，不执行页面脚本。
+func imageAttribute(n *html.Node) string {
+	for _, key := range []string{"src", "data-src", "data-original", "data-lazy-src", "data-cover", "data-cover-url", "data-thumbnail", "data-poster", "data-background-image", "poster"} {
+		if value := strings.TrimSpace(attr(n, key)); value != "" {
+			return value
+		}
+	}
+	for _, key := range []string{"srcset", "data-srcset"} {
+		value := strings.TrimSpace(attr(n, key))
+		if value == "" {
+			continue
+		}
+		// 取 srcset 中第一个候选，保持请求数量和页面语义有界。
+		candidate := strings.Fields(strings.Split(value, ",")[0])
+		if len(candidate) > 0 {
+			return candidate[0]
+		}
+	}
+	return ""
+}
+
+// publicImageURL 解析普通公开图片地址，拒绝脚本、凭据和非公网目标。
+func publicImageURL(raw, base string) string {
+	raw = strings.TrimSpace(html.UnescapeString(raw))
+	if raw == "" || strings.HasPrefix(strings.ToLower(raw), "data:") {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Fragment != "" || strings.ContainsAny(raw, "\\ \t\r\n\x00\x7f") {
+		return ""
+	}
+	root, err := url.Parse(base)
+	if err != nil {
+		return ""
+	}
+	if !u.IsAbs() {
+		u = root.ResolveReference(u)
+	}
+	if !publicURL(u) {
+		return ""
+	}
+	return u.String()
+}
+
+// coverFromNode 提取卡片及其子节点明确暴露的普通图片地址。
+func coverFromNode(n *html.Node, base string) string {
+	if n == nil {
+		return ""
+	}
+	if raw := imageAttribute(n); raw != "" {
+		if cover := publicImageURL(raw, base); cover != "" {
+			return cover
+		}
+	}
+	if style := strings.TrimSpace(attr(n, "style")); style != "" {
+		for _, part := range strings.Split(style, "url(") {
+			part = strings.TrimSpace(strings.Trim(part, "'\") ;"))
+			if cover := publicImageURL(part, base); cover != "" {
+				return cover
+			}
+		}
+	}
+	for child := n.FirstChild; child != nil; child = child.NextSibling {
+		if cover := coverFromNode(child, base); cover != "" {
+			return cover
+		}
+	}
+	return ""
+}
+
+// metadataImage 从结构化元数据中取出 UAV 允许的普通图片字段。
+func metadataImage(metadata map[string]any, base string) string {
+	for _, key := range []string{"thumbnailUrl", "thumbnail", "image", "cover", "poster"} {
+		switch value := metadata[key].(type) {
+		case string:
+			if cover := publicImageURL(value, base); cover != "" {
+				return cover
+			}
+		case []any:
+			for _, item := range value {
+				if cover, ok := item.(string); ok {
+					if cover = publicImageURL(cover, base); cover != "" {
+						return cover
+					}
+				}
+			}
+		case map[string]any:
+			for _, key := range []string{"url", "contentUrl"} {
+				if cover, ok := value[key].(string); ok {
+					if cover = publicImageURL(cover, base); cover != "" {
+						return cover
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// documentCover 汇总页面元标签和 JSON-LD 中明确的普通封面地址。
+func documentCover(doc *html.Node, base string) string {
+	for _, node := range metadataGraph(doc) {
+		if cover := metadataImage(node, base); cover != "" {
+			return cover
+		}
+	}
+	var cover string
+	walk(doc, func(n *html.Node) {
+		if cover != "" || n.Data != "meta" {
+			return
+		}
+		property := strings.ToLower(strings.TrimSpace(attr(n, "property")))
+		name := strings.ToLower(strings.TrimSpace(attr(n, "name")))
+		if property == "og:image" || name == "twitter:image" {
+			cover = publicImageURL(attr(n, "content"), base)
+		}
+	})
+	return cover
+}
+
 // hasAttr 判断布尔 HTML 属性是否存在。
 func hasAttr(n *html.Node, key string) bool {
 	for _, a := range n.Attr {
@@ -316,7 +436,11 @@ func parseDetail(b []byte, base, id string) (cachedDetail, error) {
 	if s.Title == "" {
 		return cachedDetail{}, failure("HG_SERIES_TITLE", "短剧标题缺失")
 	}
+	s.CoverURL = metadataImage(data, base)
 	for _, node := range metadataGraph(doc) {
+		if s.CoverURL == "" {
+			s.CoverURL = metadataImage(node, base)
+		}
 		if s.Abstract == "" {
 			s.Abstract = cleanText(stringValue(node["description"]))
 		}
@@ -342,13 +466,19 @@ func parseDetail(b []byte, base, id string) (cachedDetail, error) {
 			return
 		}
 		seen[ep] = true
-		eps = append(eps, hg.Episode{ID: id + ":" + strconv.Itoa(ep), Index: ep, Title: fmt.Sprintf("第%d集", ep)})
+		eps = append(eps, hg.Episode{ID: id + ":" + strconv.Itoa(ep), Index: ep, Title: fmt.Sprintf("第%d集", ep), CoverURL: s.CoverURL})
 	})
 	if len(eps) == 0 {
 		return cachedDetail{}, failure("HG_EPISODE_EMPTY", "页面没有公开可播放的分集链接")
 	}
 	if len(eps) > 1000 {
 		return cachedDetail{}, failure("HG_EPISODE_LIMIT", "公开分集超过安全上限")
+	}
+	if s.CoverURL == "" {
+		s.CoverURL = documentCover(doc, base)
+		for i := range eps {
+			eps[i].CoverURL = s.CoverURL
+		}
 	}
 	sort.Slice(eps, func(i, j int) bool { return eps[i].Index < eps[j].Index })
 	s.EpisodeCount = len(eps)
@@ -386,7 +516,7 @@ func (c *Client) detail(ctx context.Context, id string) (cachedDetail, error) {
 	return result, nil
 }
 
-// GetSeries 返回公开系列信息，封面加密协议未移植时保持空地址以显示原生占位。
+// GetSeries 返回公开系列信息及页面明确暴露的普通封面地址。
 func (c *Client) GetSeries(ctx context.Context, id string) (hg.Series, error) {
 	d, err := c.detail(ctx, id)
 	d.series.Tags = slices.Clone(d.series.Tags)
@@ -448,7 +578,7 @@ func parseListing(b []byte, base, nextPath string) ([]hg.Series, bool, error) {
 		}
 		seen[id] = true
 		title := first(card, func(n *html.Node) bool { return hasClass(n, "hg-drama-card__title") })
-		s := hg.Series{ID: id, Title: cleanText(textContent(title))}
+		s := hg.Series{ID: id, Title: cleanText(textContent(title)), CoverURL: coverFromNode(card, base)}
 		if at := first(card, func(n *html.Node) bool { return hasAttr(n, "data-ep-at") }); at != nil {
 			s.PublishAt = parseDate(attr(at, "data-ep-at"))
 		}
@@ -612,9 +742,4 @@ func (c *Client) ListSeriesComments(context.Context, string, string) (hg.Comment
 // ListSeriesReplies 公开适配器没有剧评回复协议。
 func (c *Client) ListSeriesReplies(context.Context, string, string, string) (hg.CommentPage, error) {
 	return hg.CommentPage{}, unsupported("SERIES_REPLIES")
-}
-
-// Image 加密封面不按普通 JPG 请求，交由界面显示真实的缺图占位。
-func (c *Client) Image(context.Context, string) ([]byte, error) {
-	return nil, unsupported("ENCRYPTED_COVER")
 }

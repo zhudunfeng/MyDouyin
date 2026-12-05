@@ -79,6 +79,53 @@ func TestPublicListingAndEpisodes(t *testing.T) {
 	}
 }
 
+// TestListingCoverUsesPublicImageMetadata 验证列表卡片的普通封面地址会随系列返回。
+func TestListingCoverUsesPublicImageMetadata(t *testing.T) {
+	f := &fixtureTransport{respond: func(*http.Request) (int, string) {
+		return 200, `<main><section class="hg-list-page"><div class="hg-card-grid"><div class="hg-drama-card"><a class="hg-drama-card__cover-link" href="/video/42/"><img data-src="/images/42.webp" alt="测试短剧"></a><h3 class="hg-drama-card__title"><a>测试短剧</a></h3></div></div></section></main>`
+	}}
+	p, err := fixtureClient(t, f).Discover(context.Background(), "短剧", "")
+	if err != nil || len(p.Items) != 1 || p.Items[0].CoverURL != "https://one.example.test/images/42.webp" {
+		t.Fatalf("列表封面=%+v 错误=%v", p.Items, err)
+	}
+}
+
+// TestDetailCoverUsesInitialDataAndImageProxy 验证详情封面与带来源头的图片代理。
+func TestDetailCoverUsesInitialDataAndImageProxy(t *testing.T) {
+	requests := &fixtureTransport{respond: func(r *http.Request) (int, string) {
+		if r.URL.Path == "/video/42/" {
+			return 200, strings.Replace(detailFixture(""), `"title":"测试短剧"`, `"title":"测试短剧","thumbnail":"/images/42.jpg"`, 1)
+		}
+		return 200, "cover-bytes"
+	}, headers: func(r *http.Request) http.Header {
+		if r.URL.Path == "/images/42.jpg" {
+			return http.Header{"Content-Type": {"image/jpeg"}}
+		}
+		return nil
+	}}
+	c := fixtureClient(t, requests)
+	s, err := c.GetSeries(context.Background(), "42")
+	if err != nil || s.CoverURL != "https://one.example.test/images/42.jpg" {
+		t.Fatalf("详情封面=%+v 错误=%v", s, err)
+	}
+	data, err := c.Image(context.Background(), s.CoverURL)
+	if err != nil || string(data) != "cover-bytes" {
+		t.Fatalf("图片代理=%q 错误=%v", data, err)
+	}
+	last := requests.requests[len(requests.requests)-1]
+	if last.Header.Get("Referer") != "https://one.example.test/" {
+		t.Fatalf("图片来源头=%q", last.Header.Get("Referer"))
+	}
+}
+
+// TestImageRejectsPrivateURL 验证封面代理不会访问内网或本机地址。
+func TestImageRejectsPrivateURL(t *testing.T) {
+	c := fixtureClient(t, &fixtureTransport{respond: func(*http.Request) (int, string) { return 200, "unused" }})
+	if _, err := c.Image(context.Background(), "https://127.0.0.1/cover.jpg"); err == nil {
+		t.Fatal("内网封面地址未被拒绝")
+	}
+}
+
 // TestFreshPlaybackAndScopedHeaders 验证每次播放重新解析，且 CDN 凭据不跨域或跨资源泄漏。
 func TestFreshPlaybackAndScopedHeaders(t *testing.T) {
 	posts := 0
