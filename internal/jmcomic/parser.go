@@ -102,7 +102,7 @@ func parsePage(b []byte, base *url.URL, number int) (Page, error) {
 	if searchError {
 		return Page{}, failure("JM_LIST_SEARCH_ERROR", "站点拒绝搜索条件，请调整关键词后重试")
 	}
-	if challengePage(n, b) {
+	if challengePage(n) {
 		return Page{}, failure("JM_LIST_CHALLENGE", "当前地址返回访问验证页，请在浏览器完成验证或切换线路")
 	}
 	// 优先保留主内容区域，后续搜索缩减不会跨到独立推荐侧栏。
@@ -223,19 +223,20 @@ func parsePage(b []byte, base *url.URL, number int) (Page, error) {
 	return p, nil
 }
 
-// challengePage 识别明确验证状态，普通 Cloudflare 分析脚本不代表被拦截。
-func challengePage(n *html.Node, b []byte) bool {
-	lower := strings.ToLower(string(b))
-	if strings.Contains(lower, "/cdn-cgi/challenge-platform/") || strings.Contains(lower, "__cf_chl") || strings.Contains(lower, "cf-chl-") {
-		return true
-	}
+// challengePage 识别明确验证状态，后台检测脚本不代表页面被阻断。
+func challengePage(n *html.Node) bool {
 	blocked := false
+	challengeScript := regexp.MustCompile(`(?i)/cdn-cgi/challenge-platform/(?:[a-z0-9_-]+/)*orchestrate/`)
 	visit(n, func(v *html.Node) {
 		if v.Type != html.ElementNode {
 			return
 		}
 		id := strings.ToLower(attr(v, "id"))
 		if id == "challenge-form" || id == "cf-challenge-running" || hasClass(v, "g-recaptcha") || hasClass(v, "h-captcha") {
+			blocked = true
+		}
+		// JSD 会注入正常结果页；仅在脚本节点识别阻断验证入口，不扫描整页通用标记。
+		if v.Data == "script" && challengeScript.MatchString(attr(v, "src")+" "+nodeText(v)) {
 			blocked = true
 		}
 		if v.Data == "title" || v.Data == "h1" || v.Data == "h2" {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -144,6 +145,116 @@ func TestListSearchAndShunt(t *testing.T) {
 	}
 	if c.Configuration().CurrentURL != before.CurrentURL {
 		t.Fatal("校验失败污染配置")
+	}
+}
+
+// TestListBackgroundDetectionKeepsResults 验证列表和搜索携带后台检测脚本时仍返回作品与分页。
+func TestListBackgroundDetectionKeepsResults(t *testing.T) {
+	for _, search := range []bool{false, true} {
+		for _, script := range []struct {
+			name string // 脚本场景名称。
+			html string // 不阻断页面内容的后台检测脚本。
+		}{
+			{"外部后台检测", `<script defer src="/cdn-cgi/challenge-platform/scripts/jsd/api.js"></script>`},
+			{"内联后台检测", `<script>window.__CF$cv$params={r:'sample',t:'sample'};var s=document.createElement('script');s.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';</script>`},
+			{"普通脚本参数", `<script>var __cf_chl_config={name:'cf-chl-background'};</script>`},
+		} {
+			name := "列表/" + script.name
+			query := Query{Page: 1}
+			if search {
+				name = "搜索/" + script.name
+				query.Text = "测试"
+			}
+			t.Run(name, func(t *testing.T) {
+				body := `<div class="well well-sm"><span class="text-white">81</span> 搜尋結果<div class="row"><div class="well well-sm"><a href="/album/123/"><img title="正常作品" data-original="https://images.example/cover.jpg"></a><div class="label-loveicon"><a>标签</a></div><div class="title-truncate tags"><a>标签</a></div><div class="clearfix"></div></div></div><div class="row"></div></div>`
+				c, err := New(Config{Routes: []Route{{Name: "离线", URL: "https://catalog.example"}}, HTTPClient: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+					if r.URL.Path == "/" {
+						return response(r, "入口"), nil
+					}
+					return response(r, body+script.html), nil
+				})}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				page, err := c.List(context.Background(), query)
+				if err != nil {
+					t.Fatalf("有效内容被误判: %v", err)
+				}
+				if len(page.Items) != 1 || page.Items[0].ID != "123" || page.Items[0].Title != "正常作品" || page.Total != 81 || page.TotalPages != 2 || page.Number != 1 || !page.HasMore {
+					t.Fatalf("作品或分页不完整: %+v", page)
+				}
+			})
+		}
+	}
+}
+
+// TestListBlockingChallengeKeepsError 验证真正验证页即使附带作品卡片也保留独立错误码。
+func TestListBlockingChallengeKeepsError(t *testing.T) {
+	for _, sample := range []struct {
+		name string // 验证页场景名称。
+		html string // 阻断页面内容的验证证据。
+	}{
+		{"验证标题", `<title>Just a moment...</title>`},
+		{"验证表单", `<form id="challenge-form"></form>`},
+		{"人机验证", `<div class="h-captcha"></div>`},
+		{"内联阻断脚本", `<script>var s=document.createElement('script');s.src='/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1';</script>`},
+		{"仅验证脚本", `<script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script>`},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			body := sample.html
+			if sample.name != "仅验证脚本" {
+				body += `<div class="well well-sm"><span class="text-white">1</span> 搜尋結果<div class="row"><div class="well well-sm"><a href="/album/999/"><img title="推荐作品"></a><div class="label-loveicon"><a>标签</a></div><div class="title-truncate tags"><a>标签</a></div><div class="clearfix"></div></div></div><div class="row"></div></div>`
+			}
+			c, err := New(Config{HTTPClient: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/" {
+					return response(r, "入口"), nil
+				}
+				return response(r, body), nil
+			})}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = c.List(context.Background(), Query{Text: "测试", Page: 1})
+			var typed *Error
+			if !errors.As(err, &typed) || typed.Code != "JM_LIST_CHALLENGE" {
+				t.Fatalf("验证页错误码改变: %v", err)
+			}
+		})
+	}
+}
+
+// TestBackgroundDetectionStillRequiresList 验证后台脚本既不能伪装正常空列表，也不会阻止明确零结果。
+func TestBackgroundDetectionStillRequiresList(t *testing.T) {
+	for _, sample := range []struct {
+		name string // 响应场景名称。
+		body string // 验证脚本之外的页面内容。
+		code string // 应有错误码，空值表示正常零结果。
+	}{
+		{"无法识别页面", `<p>普通中转说明</p>`, "JM_LIST_PARSE"},
+		{"明确零结果", `<div class="well well-sm"><span class="text-white">0</span> 搜尋結果<div class="row"></div></div>`, ""},
+	} {
+		t.Run(sample.name, func(t *testing.T) {
+			c, err := New(Config{HTTPClient: &http.Client{Transport: testTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/" {
+					return response(r, "入口"), nil
+				}
+				return response(r, sample.body+`<script src="/cdn-cgi/challenge-platform/scripts/jsd/main.js"></script>`), nil
+			})}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := c.List(context.Background(), Query{Text: "测试", Page: 1})
+			if sample.code != "" {
+				var typed *Error
+				if !errors.As(err, &typed) || typed.Code != sample.code {
+					t.Fatalf("无法识别页面被当作结果: page=%+v err=%v", page, err)
+				}
+				return
+			}
+			if err != nil || len(page.Items) != 0 || page.HasMore || page.Total != 0 || page.TotalPages != 0 || page.Number != 1 {
+				t.Fatalf("零结果被后台脚本污染: page=%+v err=%v", page, err)
+			}
+		})
 	}
 }
 
