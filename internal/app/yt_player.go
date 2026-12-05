@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/aisub"
 	"douyin/internal/bili"
 	"douyin/internal/hub"
 	"douyin/internal/media"
@@ -358,6 +359,30 @@ func (yp *ytPlayer) stageKey() string {
 		return ""
 	}
 	return yp.video.ID
+}
+
+func (yp *ytPlayer) aiSubKey() string {
+	if yp == nil || yp.video.ID == "" {
+		return ""
+	}
+	return "yt:" + yp.video.ID
+}
+
+func (yp *ytPlayer) aiSubSource() aisub.StreamSource {
+	if yp == nil || yp.video.ID == "" {
+		return aisub.StreamSource{}
+	}
+	rawURL := ""
+	if yp.session != nil {
+		rawURL = yp.session.HLSManifestURL
+	}
+	return aisub.StreamSource{
+		Key:      yp.aiSubKey(),
+		URL:      rawURL,
+		Live:     yp.isLive(),
+		Duration: yp.duration(),
+		Media:    yp.pl.live,
+	}
 }
 
 func (yp *ytPlayer) duration() time.Duration {
@@ -1482,28 +1507,31 @@ func (a *app) ytStage(c *ui.Context, y *ytApp, yp *ytPlayer) {
 		}
 		a.ytUpdatePlayback(yp, at, dur)
 
-		// Native bilingual / Chinese subtitle overlay above HUD.
-		if !a.clear && !a.subtitlesOff && yp.activeSubIdx >= 0 && len(yp.subCues) > 0 {
-			if cue, ok := ytActiveCue(yp.subCues, at); ok {
-				bottomOffset := float32(20)
-				if alpha > 0.05 {
-					bottomOffset = 74
-				}
-				ui.Column(c.Key("yt-sub-overlay")).Absolute().Left(32).Right(32).Bottom(bottomOffset).
-					AlignItems(ui.Center).PassThrough().ZIndex(12).Children(func() {
-					size := a.subtitleFont(bounds.H)
-					ui.Column(c).Padding(size*0.38, size*0.85).Gap(3).Radius(8).AlignItems(ui.Center).
-						Background(ui.RGBA(0, 0, 0, 0.72)).PassThrough().Children(func() {
-						if cue.Translated != "" && cue.Translated != cue.Text {
-							ui.Text(c, cue.Translated).FontSize(size).FontWeight(600).TextColor(white)
-							if yp.subBilingual { // the original, smaller under it
-								ui.Text(c, cue.Text).FontSize(size * 0.78).TextColor(ui.RGBA(255, 255, 255, 0.78))
+		// Native bilingual / Chinese subtitle overlay or AI real-time subtitle above HUD.
+		bottomOffset := float32(20)
+		if alpha > 0.05 {
+			bottomOffset = 74
+		}
+		hasNative := !a.subtitlesOff && yp.activeSubIdx >= 0 && len(yp.subCues) > 0
+		if !a.syncAndDrawAISubtitle(c, "yt", yp.aiSubSource(), at, yp.paused, hasNative, bottomOffset, bounds.H) {
+			if !a.clear && hasNative {
+				if cue, ok := ytActiveCue(yp.subCues, at); ok {
+					ui.Column(c.Key("yt-sub-overlay")).Absolute().Left(32).Right(32).Bottom(bottomOffset).
+						AlignItems(ui.Center).PassThrough().ZIndex(12).Children(func() {
+						size := a.subtitleFont(bounds.H)
+						ui.Column(c).Padding(size*0.38, size*0.85).Gap(3).Radius(8).AlignItems(ui.Center).
+							Background(ui.RGBA(0, 0, 0, 0.72)).PassThrough().Children(func() {
+							if cue.Translated != "" && cue.Translated != cue.Text {
+								ui.Text(c, cue.Translated).FontSize(size).FontWeight(600).TextColor(white)
+								if yp.subBilingual { // the original, smaller under it
+									ui.Text(c, cue.Text).FontSize(size * 0.78).TextColor(ui.RGBA(255, 255, 255, 0.78))
+								}
+							} else {
+								ui.Text(c, cue.Text).FontSize(size).FontWeight(500).TextColor(white)
 							}
-						} else {
-							ui.Text(c, cue.Text).FontSize(size).FontWeight(500).TextColor(white)
-						}
+						})
 					})
-				})
+				}
 			}
 		}
 
@@ -1656,16 +1684,17 @@ func (a *app) ytControlsBar(c *ui.Context, yp *ytPlayer, at, dur time.Duration, 
 			}
 			ui.Spacer(c)
 
-			// Subtitles button.
-			if len(yp.subtitles) > 0 {
-				subLbl := "字幕"
-				if yp.activeSubIdx >= 0 && yp.activeSubIdx < len(yp.subtitles) {
-					subLbl = "CC " + yp.subtitles[yp.activeSubIdx].Lang
-				}
-				if ytHudPill(c, "yt-sub-btn", subLbl, yp.activeSubIdx >= 0 && !a.subtitlesOff) {
-					yp.subtitleOpen = !yp.subtitleOpen
-					yp.qualityOpen, yp.speedOpen, yp.volumeOpen = false, false, false
-				}
+			// Subtitles button (always shown so AI real-time subtitles are reachable even without CC tracks).
+			subLbl := "字幕"
+			subActive := a.aiSub.on || (yp.activeSubIdx >= 0 && !a.subtitlesOff)
+			if a.aiSub.on {
+				subLbl = "AI 字幕"
+			} else if yp.activeSubIdx >= 0 && yp.activeSubIdx < len(yp.subtitles) {
+				subLbl = "CC " + yp.subtitles[yp.activeSubIdx].Lang
+			}
+			if ytHudPill(c, "yt-sub-btn", subLbl, subActive) {
+				yp.subtitleOpen = !yp.subtitleOpen
+				yp.qualityOpen, yp.speedOpen, yp.volumeOpen = false, false, false
 			}
 
 			// Quality button.
@@ -1796,6 +1825,7 @@ func (a *app) ytStagePopovers(c *ui.Context, yp *ytPlayer) bool {
 		})
 	}
 	if yp.subtitleOpen {
+		key := yp.aiSubKey()
 		pop := ui.Column(c.Key("yt-sub-pop")).Absolute().Right(170).Bottom(62).Width(210).Padding(6).Gap(3).Radius(10).
 			Background(ui.RGBA(20, 22, 28, 0.94)).Border(1, ui.RGBA(255, 255, 255, 0.12)).ZIndex(24)
 		if pop.Hovered() {
@@ -1803,50 +1833,56 @@ func (a *app) ytStagePopovers(c *ui.Context, yp *ytPlayer) bool {
 		}
 		pop.Children(func() {
 			// Off option + bilingual toggle
+			offOn := !a.aiSub.on && yp.activeSubIdx < 0
 			offBtn := ui.ButtonBase(c.Key("ytsub:off")).Height(28).PaddingX(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).FocusRing(false).Label("关闭字幕")
-			if yp.activeSubIdx < 0 {
+			if offOn {
 				offBtn.Background(pal.accent.Alpha(0.25))
 			} else if offBtn.Hovered() {
 				offBtn.Background(ui.RGBA(255, 255, 255, 0.10))
 			}
 			offBtn.Children(func() {
-				ui.Text(c, "关闭字幕").FontSize(12.5).TextColor(onOff(yp.activeSubIdx < 0, pal.accent, white))
+				ui.Text(c, "关闭字幕").FontSize(12.5).TextColor(onOff(offOn, pal.accent, white))
 			})
 			if offBtn.Clicked() {
+				a.setAISubEnabled(false, key)
 				a.ytSelectSubtitle(yp, -1)
 			}
 
-			biBtn := ui.ButtonBase(c.Key("ytsub:bi")).Height(28).PaddingX(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).FocusRing(false).Label("双语显示")
-			if biBtn.Hovered() {
-				biBtn.Background(ui.RGBA(255, 255, 255, 0.10))
-			}
-			biBtn.Children(func() {
-				ui.Text(c, onOff(yp.subBilingual, "✓ 中英双语字幕", "  仅显示译文")).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.85))
-			})
-			if biBtn.Clicked() {
-				yp.subBilingual = !yp.subBilingual
-			}
-
-			ui.Box(c).FillWidth().Height(1).Background(ui.RGBA(255, 255, 255, 0.12))
-			for i, tr := range yp.subtitles[:min(10, len(yp.subtitles))] {
-				on := yp.activeSubIdx == i
-				lbl := tr.Name
-				if tr.Auto {
-					lbl += " (自动)"
+			if len(yp.subtitles) > 0 {
+				biBtn := ui.ButtonBase(c.Key("ytsub:bi")).Height(28).PaddingX(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).FocusRing(false).Label("双语显示")
+				if biBtn.Hovered() {
+					biBtn.Background(ui.RGBA(255, 255, 255, 0.10))
 				}
-				btn := ui.ButtonBase(c.Key(fmt.Sprintf("ytsub:%d", i))).Height(28).PaddingX(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).FocusRing(false).Label(lbl)
-				if on {
-					btn.Background(pal.accent.Alpha(0.25))
-				} else if btn.Hovered() {
-					btn.Background(ui.RGBA(255, 255, 255, 0.10))
-				}
-				btn.Children(func() {
-					ui.Text(c, lbl).FontSize(12).TextColor(onOff(on, pal.accent, white)).SingleLine()
+				biBtn.Children(func() {
+					ui.Text(c, onOff(yp.subBilingual, "✓ 中英双语字幕", "  仅显示译文")).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.85))
 				})
-				if btn.Clicked() {
-					a.ytSelectSubtitle(yp, i)
+				if biBtn.Clicked() {
+					yp.subBilingual = !yp.subBilingual
+				}
+
+				ui.Box(c).FillWidth().Height(1).Background(ui.RGBA(255, 255, 255, 0.12))
+				for i, tr := range yp.subtitles[:min(10, len(yp.subtitles))] {
+					on := !a.aiSub.on && yp.activeSubIdx == i
+					lbl := tr.Name
+					if tr.Auto {
+						lbl += " (自动)"
+					}
+					btn := ui.ButtonBase(c.Key(fmt.Sprintf("ytsub:%d", i))).Height(28).PaddingX(10).Radius(6).Justify(ui.Start).AlignItems(ui.Center).FocusRing(false).Label(lbl)
+					if on {
+						btn.Background(pal.accent.Alpha(0.25))
+					} else if btn.Hovered() {
+						btn.Background(ui.RGBA(255, 255, 255, 0.10))
+					}
+					btn.Children(func() {
+						ui.Text(c, lbl).FontSize(12).TextColor(onOff(on, pal.accent, white)).SingleLine()
+					})
+					if btn.Clicked() {
+						a.setAISubEnabled(false, key)
+						a.ytSelectSubtitle(yp, i)
+					}
 				}
 			}
+			a.aiSubMenuItems(c, "yt-sub", key, func() { yp.subtitleOpen = false }, func() { a.ytSelectSubtitle(yp, -1) })
 			a.subtitleSizeRow(c, "ytsub-size")
 		})
 	}

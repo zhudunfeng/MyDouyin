@@ -15,6 +15,7 @@ import (
 	"log"
 	mrand "math/rand/v2"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,6 +145,9 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 		lastErr        error
 		contentMissing bool
 		skipToLegacy   bool
+		// undecodable is a route's answer in codecs no system player decodes
+		// (video_tab sends bytevc2, #141), kept in case no later route does better.
+		undecodable *Playback
 	)
 
 	for _, route := range routes {
@@ -178,7 +182,14 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 		}
 		pb, perr := parseFallbackPlayback(raw, parseCT, episodeID)
 		if perr == nil {
-			return playbackPassResult{pb: pb}
+			if slices.ContainsFunc(PlayableStreams(pb), func(s Stream) bool { return IsSupportedCodec(s.Codec) }) {
+				return playbackPassResult{pb: pb}
+			}
+			log.Printf("hg: playback ep=%s route=%s has no decodable stream, trying the next route", episodeID, attempt.Route)
+			if undecodable == nil {
+				undecodable = &pb
+			}
+			continue
 		}
 		if isTerminalPlaybackError(perr) {
 			return playbackPassResult{err: perr}
@@ -203,6 +214,9 @@ func (c *Client) runPlaybackPass(ctx context.Context, dev deviceIdentity, episod
 
 	if err := ctx.Err(); err != nil {
 		return playbackPassResult{err: err}
+	}
+	if undecodable != nil {
+		return playbackPassResult{pb: *undecodable}
 	}
 	if len(attempts) > 0 && !contentMissing {
 		return playbackPassResult{err: &PlaybackGatewayError{EpisodeID: episodeID, Attempts: attempts}}

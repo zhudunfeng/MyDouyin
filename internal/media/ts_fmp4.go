@@ -283,9 +283,8 @@ func remuxTSToFMP4(tsData []byte, seqNum uint32, plan *tsFMP4Plan) ([]byte, erro
 	return muxFMP4Fragment(seqNum, video, audio), nil
 }
 
-// muxFMP4Fragment is a moof+mdat holding video, which is not empty, on
-// track 1 and audio, if any, on track 2: each sample's DTS, PTS and Dur in
-// its track's timescale, audio all sync samples.
+// muxFMP4Fragment writes a moof+mdat with video on track 1 and audio on
+// track 2. Either track can be absent. Timestamps use each track's timescale.
 func muxFMP4Fragment(seqNum uint32, video, audio []fMP4Sample) []byte {
 	var vPayloadLen, aPayloadLen int
 	for _, s := range video {
@@ -298,34 +297,36 @@ func muxFMP4Fragment(seqNum uint32, video, audio []fMP4Sample) []byte {
 		var moofBody bytes.Buffer
 		moofBody.Write(buildMP4FullBox("mfhd", 0, 0, uint32Bytes(seqNum)))
 
-		// Video traf (track 1).
-		var vTraf bytes.Buffer
-		// tfhd flags: 0x020000 = default-base-is-moof
-		vTraf.Write(buildMP4FullBox("tfhd", 0, 0x020000, uint32Bytes(1)))
-		vTraf.Write(buildMP4FullBox("tfdt", 1, 0, uint64Bytes(uint64(max(video[0].DTS, 0)))))
+		if len(video) > 0 {
+			// Video traf (track 1).
+			var vTraf bytes.Buffer
+			// tfhd flags: 0x020000 = default-base-is-moof
+			vTraf.Write(buildMP4FullBox("tfhd", 0, 0x020000, uint32Bytes(1)))
+			vTraf.Write(buildMP4FullBox("tfdt", 1, 0, uint64Bytes(uint64(max(video[0].DTS, 0)))))
 
-		// trun v1 flags:
-		// 0x000001 data-offset-present
-		// 0x000100 sample-duration-present
-		// 0x000200 sample-size-present
-		// 0x000400 sample-flags-present
-		// 0x000800 sample-composition-time-offsets-present
-		var vTrun bytes.Buffer
-		_ = binary.Write(&vTrun, binary.BigEndian, uint32(len(video)))
-		_ = binary.Write(&vTrun, binary.BigEndian, vDataOffset)
-		for _, s := range video {
-			flags := uint32(0x01010000) // non-sync, depends on others
-			if s.IsSync {
-				flags = 0x02000000 // sync sample, independent
+			// trun v1 flags:
+			// 0x000001 data-offset-present
+			// 0x000100 sample-duration-present
+			// 0x000200 sample-size-present
+			// 0x000400 sample-flags-present
+			// 0x000800 sample-composition-time-offsets-present
+			var vTrun bytes.Buffer
+			_ = binary.Write(&vTrun, binary.BigEndian, uint32(len(video)))
+			_ = binary.Write(&vTrun, binary.BigEndian, vDataOffset)
+			for _, s := range video {
+				flags := uint32(0x01010000) // non-sync, depends on others
+				if s.IsSync {
+					flags = 0x02000000 // sync sample, independent
+				}
+				cto := int32(s.PTS - s.DTS)
+				_ = binary.Write(&vTrun, binary.BigEndian, s.Dur)
+				_ = binary.Write(&vTrun, binary.BigEndian, uint32(len(s.Data)))
+				_ = binary.Write(&vTrun, binary.BigEndian, flags)
+				_ = binary.Write(&vTrun, binary.BigEndian, cto)
 			}
-			cto := int32(s.PTS - s.DTS)
-			_ = binary.Write(&vTrun, binary.BigEndian, s.Dur)
-			_ = binary.Write(&vTrun, binary.BigEndian, uint32(len(s.Data)))
-			_ = binary.Write(&vTrun, binary.BigEndian, flags)
-			_ = binary.Write(&vTrun, binary.BigEndian, cto)
+			vTraf.Write(buildMP4FullBox("trun", 1, 0x000F01, vTrun.Bytes()))
+			moofBody.Write(buildMP4Box("traf", vTraf.Bytes()))
 		}
-		vTraf.Write(buildMP4FullBox("trun", 1, 0x000F01, vTrun.Bytes()))
-		moofBody.Write(buildMP4Box("traf", vTraf.Bytes()))
 
 		// Audio traf (track 2).
 		if len(audio) > 0 {
@@ -380,6 +381,10 @@ func muxFMP4Fragment(seqNum uint32, video, audio []fMP4Sample) []byte {
 // ---------------------------------------------------------------------------
 
 func demuxTS(data []byte, probeOnly bool) (*tsDemuxResult, error) {
+	return demuxTSMode(data, probeOnly, false)
+}
+
+func demuxTSMode(data []byte, probeOnly, audioOnly bool) (*tsDemuxResult, error) {
 	start := findTSSync(data)
 	if start < 0 {
 		return nil, errors.New("media: not an MPEG-TS stream")
@@ -597,11 +602,11 @@ func demuxTS(data []byte, probeOnly bool) (*tsDemuxResult, error) {
 			}
 			continue
 		}
-		if !havePMT || !res.hasHEVC {
+		if !havePMT || !res.hasHEVC && !audioOnly {
 			continue
 		}
 
-		if pid == res.videoPID {
+		if pid == res.videoPID && !audioOnly {
 			if pusi {
 				flushVideoPES()
 				vPES = append(vPES[:0], payload...)
@@ -702,8 +707,12 @@ func parsePMT(payload []byte, pusi bool) (videoPID, audioPID uint16, audioType b
 		esInfoLen := int(payload[off+3]&0x0F)<<8 | int(payload[off+4])
 		off += 5 + esInfoLen
 		switch streamType {
-		case tsStreamHEVC:
+		case tsStreamAVC:
 			if videoPID == 0 {
+				videoPID = elemPID
+			}
+		case tsStreamHEVC:
+			if !hasHEVC {
 				videoPID = elemPID
 				hasHEVC = true
 			}

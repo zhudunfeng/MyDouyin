@@ -570,6 +570,7 @@ func (a *app) switchMode(next appMode) {
 	if next == modeTikTok && a.ensureTikTokClient() == nil {
 		return
 	}
+	a.closeAISubSession()
 	a.sheet, a.notes, a.dms = nil, nil, nil
 	a.sugSeq++
 	a.ttWeb.layout = false

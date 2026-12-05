@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"douyin/internal/aisub"
 	"douyin/internal/dy"
 	"douyin/internal/huangguo"
 	"douyin/internal/yt"
@@ -61,10 +62,13 @@ type settings struct {
 	SubtitleSize   float32          `json:"subtitleSize,omitempty"`   // 字幕大小, a scale of subSizes; 0 for 标准
 	SeeThrough     float64          `json:"seeThrough,omitempty"`     // the pinned window's and 小窗's 透明度, 0 to maxSeeThrough
 	CloseToTray    bool             `json:"closeToTray,omitempty"`    // 关闭窗口时缩到托盘 rather than quit
+	KeepOverlays   bool             `json:"keepOverlays,omitempty"`   // 沉浸播放 off: Douyin's overlays stay while it plays (#143)
 	Companion      bool             `json:"companion,omitempty"`      // 客厅伴侣服务: serve paired MyDouyin TVs on the LAN
 	UIScale        float32          `json:"uiScale,omitempty"`        // 界面大小, one of uiScales; 0 for 100%
 	YTQuality      int              `json:"ytQuality,omitempty"`      // MyYouTube's 固定画质, a height of ytQualities; 0 for 自动 (#128)
 	YTTheater      bool             `json:"ytTheater,omitempty"`      // MyYouTube opens videos in 剧场 (#130)
+	AISub          *aisub.Config    `json:"aiSub,omitempty"`          // AI 实时字幕用户自填接口配置
+	AISubAuto      bool             `json:"aiSubAuto,omitempty"`      // 无自带字幕时自动启用 AI 字幕
 
 	// KeyBindings are the shortcuts bound to other keys than their defaults,
 	// by keyAction id, as "speedUp": "Shift+Period"; "" for none.
@@ -86,6 +90,16 @@ func (s settings) equal(other settings) bool {
 		}
 		if b != nil {
 			vb = *b
+		}
+		return va == vb
+	}
+	eqAISub := func(a, b *aisub.Config) bool {
+		var va, vb aisub.Config
+		if a != nil {
+			va = a.Normalized()
+		}
+		if b != nil {
+			vb = b.Normalized()
 		}
 		return va == vb
 	}
@@ -124,10 +138,13 @@ func (s settings) equal(other settings) bool {
 		s.SubtitleSize == other.SubtitleSize &&
 		s.SeeThrough == other.SeeThrough &&
 		s.CloseToTray == other.CloseToTray &&
+		s.KeepOverlays == other.KeepOverlays &&
 		s.Companion == other.Companion &&
 		s.UIScale == other.UIScale &&
 		s.YTQuality == other.YTQuality &&
 		s.YTTheater == other.YTTheater &&
+		eqAISub(s.AISub, other.AISub) &&
+		s.AISubAuto == other.AISubAuto &&
 		maps.Equal(s.KeyBindings, other.KeyBindings)
 }
 
@@ -193,6 +210,7 @@ func (a *app) loadSettings(file string) {
 	a.subSize = s.SubtitleSize
 	a.seeThrough = min(maxSeeThrough, max(0, s.SeeThrough))
 	a.closeToTray = s.CloseToTray
+	a.keepOverlay = s.KeepOverlays
 	a.comp.on = s.Companion // started once the hub's log is open (Run)
 	if slices.Contains(uiScales, s.UIScale) {
 		a.uiScale = s.UIScale
@@ -201,6 +219,12 @@ func (a *app) loadSettings(file string) {
 		a.ytQuality = s.YTQuality
 	}
 	a.ytTheater = s.YTTheater
+	if s.AISub != nil {
+		a.aiSub.cfg = s.AISub.Normalized()
+	} else {
+		a.aiSub.cfg = aisub.Config{}
+	}
+	a.aiSub.autoEnable = s.AISubAuto
 	a.applyTikTokRegion(s.TikTokRegion)
 	if s.ProxyURL != "" {
 		if err := a.applyProxySetting(s.ProxyURL); err != nil {
@@ -230,6 +254,10 @@ func (a *app) current() settings {
 	if a.subTranslateOff {
 		f := false
 		subTr = &f
+	}
+	var aiSubCfg *aisub.Config
+	if norm := a.aiSub.cfg.Normalized(); !norm.IsZero() {
+		aiSubCfg = &norm
 	}
 	return settings{
 		AutoNext:       a.autoNext,
@@ -267,10 +295,13 @@ func (a *app) current() settings {
 		SubtitleSize:   a.subSize,
 		SeeThrough:     a.seeThrough,
 		CloseToTray:    a.closeToTray,
+		KeepOverlays:   a.keepOverlay,
 		Companion:      a.comp.on,
 		UIScale:        onOff(a.uiScale == 1, 0, a.uiScale),
 		YTQuality:      a.ytQuality,
 		YTTheater:      a.ytTheater,
+		AISub:          aiSubCfg,
+		AISubAuto:      a.aiSub.autoEnable,
 		KeyBindings:    a.keyOverrides,
 	}
 }
@@ -365,6 +396,7 @@ type settingsPage int
 
 const (
 	settingsPlay settingsPage = iota
+	settingsAISub
 	settingsDanmaku
 	settingsHongguo
 	settingsTV
@@ -374,7 +406,7 @@ const (
 	settingsHuangguo // 黄果线路配置页。
 )
 
-var settingsPageNames = [...]string{"播放", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新", "黄果短剧"}
+var settingsPageNames = [...]string{"播放", "AI 字幕", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新", "黄果短剧"}
 
 // openSettings opens the settings on page p rather than the mode's own.
 func (a *app) openSettings(p settingsPage) {
@@ -522,6 +554,12 @@ func (a *app) settingsBody(c *ui.Context) {
 					a.setSkipLive(on)
 				}
 			})
+			row("沉浸播放", "抖音播放时鼠标不动 2.5 秒，自动隐藏控制栏、简介和右侧按钮", func() {
+				on := !a.keepOverlay
+				if ui.Switch(c.Key("immersive"), &on).Label("沉浸播放开关").Changed() {
+					a.keepOverlay = !on
+				}
+			})
 			row("音量均衡", "自动平衡不同视频和直播间的响度差异", func() {
 				on := a.loudnessNorm
 				if ui.Switch(c.Key("loudnessNorm"), &on).Label("音量均衡开关").Changed() {
@@ -639,6 +677,8 @@ func (a *app) settingsBody(c *ui.Context) {
 				})
 			})
 		}
+	case settingsAISub:
+		a.aiSubSettings(c, group, row)
 	case settingsDanmaku:
 		on := !a.dmOff
 		group("", func() {

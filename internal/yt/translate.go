@@ -25,6 +25,11 @@ var errTranslationCooling = errors.New("yt: translation provider in cooldown")
 
 // TranslateSubtitles translates unique cues in bounded batches and restores them to cue order.
 func (c *Client) TranslateSubtitles(ctx context.Context, cues []SubtitleCue, targetLang string) ([]SubtitleCue, error) {
+	return c.TranslateSubtitlesFrom(ctx, cues, "en", targetLang)
+}
+
+// TranslateSubtitlesFrom supplies the source language for providers that require it.
+func (c *Client) TranslateSubtitlesFrom(ctx context.Context, cues []SubtitleCue, sourceLang, targetLang string) ([]SubtitleCue, error) {
 	if len(cues) == 0 {
 		return cues, nil
 	}
@@ -32,7 +37,10 @@ func (c *Client) TranslateSubtitles(ctx context.Context, cues []SubtitleCue, tar
 		targetLang = "zh-CN"
 	}
 	out := append([]SubtitleCue(nil), cues...)
-	cachePrefix := targetLang + "\x00"
+	if sourceLang == "" {
+		sourceLang = "en"
+	}
+	cachePrefix := sourceLang + "\x00" + targetLang + "\x00"
 	var texts []string
 	index := make(map[string]int)
 	cueIndex := make([]int, len(out))
@@ -40,7 +48,7 @@ func (c *Client) TranslateSubtitles(ctx context.Context, cues []SubtitleCue, tar
 	for i := range out {
 		text := strings.TrimSpace(out[i].Text)
 		cueIndex[i] = -1
-		if text == "" || tiktok.IsMostlyChinese(text) {
+		if text == "" || ((targetLang == "zh" || strings.HasPrefix(strings.ToLower(targetLang), "zh-")) && tiktok.IsMostlyChinese(text)) {
 			out[i].Translated = text
 			continue
 		}
@@ -71,7 +79,7 @@ func (c *Client) TranslateSubtitles(ctx context.Context, cues []SubtitleCue, tar
 		group.Go(func() {
 			for batch := worker; batch < batches && ctx.Err() == nil; batch += workers {
 				start, end := batch*batchSize, min((batch+1)*batchSize, len(texts))
-				result, err := c.translateBatch(ctx, texts[start:end], targetLang)
+				result, err := c.translateBatch(ctx, texts[start:end], sourceLang, targetLang)
 				copy(translated[start:end], result)
 				errs[batch] = err
 			}
@@ -152,7 +160,7 @@ func (c *Client) translateRequest(ctx context.Context, provider int, method, end
 	return body, err
 }
 
-func (c *Client) translateBatch(ctx context.Context, texts []string, targetLang string) ([]string, error) {
+func (c *Client) translateBatch(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
 	lang := url.QueryEscape(targetLang)
 	endpoint := "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=" + lang
 	body, err := c.translateRequest(ctx, clients5Provider, http.MethodPost, endpoint, url.Values{"q": texts})
@@ -175,7 +183,7 @@ func (c *Client) translateBatch(ctx context.Context, texts []string, targetLang 
 			}
 		}
 	}
-	return c.translateMyMemory(ctx, texts, targetLang)
+	return c.translateMyMemory(ctx, texts, sourceLang, targetLang)
 }
 
 func translatedLines(reply string, count int) []string {
@@ -192,7 +200,7 @@ func translatedLines(reply string, count int) []string {
 	return lines
 }
 
-func (c *Client) translateMyMemory(ctx context.Context, texts []string, targetLang string) ([]string, error) {
+func (c *Client) translateMyMemory(ctx context.Context, texts []string, sourceLang, targetLang string) ([]string, error) {
 	const maxChunk = 380
 	out := make([]string, len(texts))
 	var firstErr error
@@ -215,7 +223,7 @@ func (c *Client) translateMyMemory(ctx context.Context, texts []string, targetLa
 			start = end
 			continue
 		}
-		query := url.Values{"q": {text}, "langpair": {"en|" + targetLang}}
+		query := url.Values{"q": {text}, "langpair": {sourceLang + "|" + targetLang}}
 		body, err := c.translateRequest(ctx, myMemoryProvider, http.MethodGet, "https://api.mymemory.translated.net/get?"+query.Encode(), nil)
 		if err == nil {
 			var reply string

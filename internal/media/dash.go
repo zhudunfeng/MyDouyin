@@ -532,6 +532,16 @@ func (p *dashPlan) serve(ctx context.Context, w http.ResponseWriter, r *http.Req
 		serveM3U8(w, r, p.masterM3U8)
 		return
 	}
+	if p.mode == dashModeMuxedFMP4 && p.audio != nil && r.Header.Get(subtitleAudioHeader) != "" {
+		switch leaf {
+		case "audio.m3u8":
+			serveM3U8(w, r, buildFMP4MediaPlaylist(p.audio, "audio.m4s"))
+			return
+		case "audio.m4s":
+			p.serveM4S(ctx, w, r, p.audio, "audio/mp4")
+			return
+		}
+	}
 	switch p.mode {
 	case dashModeSplitFMP4:
 		switch {

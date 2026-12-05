@@ -101,8 +101,8 @@ func (s *ytSigner) solveN(ctx context.Context, jsURL, origN string) (string, err
 	return "", errNoYTSigner()
 }
 
-// ytSignPage is the page the TV's WebView signs in: a YouTube origin that
-// loads nothing heavy.
+// ytSignPage is the origin the TV's WebView signs in, as a blank page: the
+// scripts it runs come from the core, which fetches them through its proxy.
 const ytSignPage = "https://www.youtube.com/robots.txt"
 
 // ytWebSigner runs yt_web.go's two workloads in the TV's WebView through
@@ -233,7 +233,7 @@ catch (e) { return { ok: false, err: String(e && e.message || e) }; }`, &out)
 // eval runs js (an async function's body that returns {ok, err?, missing?,
 // ...}) in the sign page and decodes its answer into out.
 func (w *ytWebSigner) eval(ctx context.Context, js string, out any) error {
-	r, err := bridgeEval(ctx, w.e.bridge, ytSignPage, js)
+	r, err := bridgeEval(ctx, w.e.bridge, ytSignPage, js, true)
 	if err != nil {
 		return err
 	}

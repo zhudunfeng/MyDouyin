@@ -70,6 +70,7 @@ func openProxiedVideo(ctx context.Context, original string, release func(), vod 
 		}
 		if l != nil {
 			l.diagRoute = route
+			l.subtitleInput.url = original
 			return l, nil
 		}
 	}
@@ -83,6 +84,7 @@ func openProxiedVideo(ctx context.Context, original string, release func(), vod 
 	}
 	l := newLive(vp, release, vod, opts)
 	l.diagRoute = route
+	l.subtitleInput.url = original
 	if route != nil && route.split != nil {
 		l.split = &splitAudio{split: route.split, base: base + "audio.ts"}
 	}

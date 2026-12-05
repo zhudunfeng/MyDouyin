@@ -1622,7 +1622,11 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 
 		a.biliStageStatusOverlay(c, bp)
 		a.stageIndicator(c)
-		a.biliSubtitleOverlay(c, bp, at, wantControls, bounds.H)
+		subBottom := onOff(wantControls, float32(78), 28)
+		hasNative := bp.activeSubIdx >= 0 && len(bp.subCues) > 0
+		if !a.syncAndDrawAISubtitle(c, "bili", bp.aiSubSource(), at, bp.paused, hasNative, subBottom, bounds.H) {
+			a.biliSubtitleOverlay(c, bp, at, wantControls, bounds.H)
+		}
 
 		// 网页全屏 draws no top bar: the stage's top edge moves the window,
 		// as the title strip over it does when it shows.
@@ -1741,12 +1745,11 @@ func (a *app) biliControls(c *ui.Context, bp *biliPlayer, at, dur time.Duration,
 		return
 	}
 	hasMulti := len(bp.detail.Pages) > 1 || (bp.pgc != nil && len(bp.pgc.Episodes) > 1)
-	hasSubs := len(bp.subtitles) > 0 || bp.needLoginSubtitle
 	winW, _ := c.Size()
 	fit := a.fitFor(c, bp.pl.vp, w, biliBarBase, sidePanel(&bp.drawerOpen, sideW(winW)))
 	show := fitBar(w-fit.width(), biliBarBase, []float32{
 		biliBarNav: onOff(hasMulti, float32(70), 0), biliBarDrawer: 61, biliBarDanmaku: 36, biliBarQuality: 82,
-		biliBarSpeed: 49, biliBarSubtitle: onOff(hasSubs, float32(49), 0), biliBarDanmakuSet: 34, biliBarClear: 73,
+		biliBarSpeed: 49, biliBarSubtitle: 49, biliBarDanmakuSet: 34, biliBarClear: 73,
 	})
 	col := ui.Column(c.Key("bili-controls")).Absolute().Left(0).Right(0).Bottom(0).
 		Opacity(alpha).Translate(0, (1-alpha)*8).

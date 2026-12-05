@@ -1011,7 +1011,7 @@ func (p *streamProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-		if route.split.accept(ts) {
+		if route.split.accept(ts) && r.Header.Get(subtitleAudioHeader) == "" {
 			ts = stripTS(ts, false)
 		}
 		serveBytesWithRange(w, r, "video/mp2t", ts)

@@ -180,6 +180,7 @@ func openSourceReaderFile(path string, opts StreamOptions) (*Live, error) {
 			VideoDiagf("remove Source Reader file: %v", err)
 		}
 	}, true, opts)
+	live.subtitleInput.url = path
 	if sound != nil {
 		live.split = &splitAudio{mp4: sound, p: audio.NewPlayer(sound)}
 		live.split.p.SetPreservesPitch(true)

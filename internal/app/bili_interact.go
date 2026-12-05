@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/aisub"
 	"douyin/internal/bili"
 	"douyin/internal/hub"
 	"douyin/internal/media"
@@ -120,13 +121,37 @@ func (a *app) biliSelectSubtitle(bp *biliPlayer, idx int) {
 	}()
 }
 
-func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
-	if len(bp.subtitles) == 0 && !bp.needLoginSubtitle {
-		return
+func (bp *biliPlayer) aiSubKey() string {
+	if bp == nil || bp.video.BVID == "" {
+		return ""
 	}
-	active := bp.activeSubIdx >= 0 && bp.activeSubIdx < len(bp.subtitles)
+	return fmt.Sprintf("bili:%s:%d", bp.video.BVID, bp.currentCID())
+}
+
+func (bp *biliPlayer) aiSubSource() aisub.StreamSource {
+	if bp == nil || bp.video.BVID == "" {
+		return aisub.StreamSource{}
+	}
+	rawURL := bp.pb.URL
+	if rawURL == "" {
+		rawURL = bp.pb.DurlURL
+	}
+	return aisub.StreamSource{
+		Key:      bp.aiSubKey(),
+		URL:      rawURL,
+		Headers:  bp.pb.MediaHeaders,
+		Duration: bp.duration(),
+		Media:    bp.pl.live,
+	}
+}
+
+func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
+	nativeActive := !a.aiSub.on && bp.activeSubIdx >= 0 && bp.activeSubIdx < len(bp.subtitles)
+	active := a.aiSub.on || nativeActive
 	label := "字幕"
-	if active {
+	if a.aiSub.on {
+		label = "AI 字幕"
+	} else if nativeActive {
 		label = "字幕 开"
 	}
 	btn := chip(c.Key("bili-subtitle"), label, active)
@@ -137,24 +162,27 @@ func (a *app) biliSubtitleMenu(c *ui.Context, bp *biliPlayer) {
 			bp.qualityOpen, bp.speedOpen, bp.volumeOpen, bp.dmSettingsOpen, bp.coinOpen = false, false, false, false, false
 		}
 	}
-	barMenu(c, "bili-subtitle-menu", btn, &bp.subtitleOpen, 152, func() {
+	key := bp.aiSubKey()
+	barMenu(c, "bili-subtitle-menu", btn, &bp.subtitleOpen, 184, func() {
+		if choice(c, "关闭字幕", !a.aiSub.on && bp.activeSubIdx < 0).Clicked() {
+			bp.subtitleOpen = false
+			a.setAISubEnabled(false, key)
+			a.biliSelectSubtitle(bp, -1)
+		}
 		if len(bp.subtitles) == 0 && bp.needLoginSubtitle {
-			if choice(c, "扫码登录解锁 AI 字幕", false).Clicked() {
+			if choice(c, "扫码登录解锁 B 站字幕", false).Clicked() {
 				bp.subtitleOpen = false
 				a.biliOpenLogin()
 			}
-			return
-		}
-		if choice(c, "关闭字幕", bp.activeSubIdx < 0).Clicked() {
-			bp.subtitleOpen = false
-			a.biliSelectSubtitle(bp, -1)
 		}
 		for i, tr := range bp.subtitles {
-			if choice(c, biliFirstNonEmpty(tr.Label, tr.Lang), bp.activeSubIdx == i).Clicked() {
+			if choice(c, biliFirstNonEmpty(tr.Label, tr.Lang), !a.aiSub.on && bp.activeSubIdx == i).Clicked() {
 				bp.subtitleOpen = false
+				a.setAISubEnabled(false, key)
 				a.biliSelectSubtitle(bp, i)
 			}
 		}
+		a.aiSubMenuItems(c, "bili-sub", key, func() { bp.subtitleOpen = false }, func() { a.biliSelectSubtitle(bp, -1) })
 		a.subtitleSizeRow(c, "bili-sub-size")
 	})
 }

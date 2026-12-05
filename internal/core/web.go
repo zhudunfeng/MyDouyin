@@ -52,7 +52,7 @@ func (w *brokerWeb) run(ctx context.Context, op, js string) (WebResult, error) {
 	if !w.e.bridge.Connected() {
 		return WebResult{}, ErrNeedCompanion("此操作需要网页签名：请在电脑上打开 MyDouyin 的「客厅伴侣服务」并配对，或使用带 WebView 的电视系统")
 	}
-	return bridgeEval(ctx, w.e.bridge, w.page(), js)
+	return bridgeEval(ctx, w.e.bridge, w.page(), js, false)
 }
 
 // desktopOnly is Douyin with a desktop paired: its login came from the
@@ -65,15 +65,17 @@ func (w *brokerWeb) desktopOnly() bool {
 
 // bridgeEval runs js, the body of an async function, in the TV's WebView at
 // pageURL. The script the app evaluates resolves to the JSON of what the
-// body returns; the app awaits it and answers it as result.value.
-func bridgeEval(ctx context.Context, b *bridge, pageURL, js string) (WebResult, error) {
+// body returns; the app awaits it and answers it as result.value. A blank
+// page is an empty document at pageURL's origin, fetched from nowhere: the
+// WebView reaches the network without the proxy the core uses (#142).
+func bridgeEval(ctx context.Context, b *bridge, pageURL, js string, blank bool) (WebResult, error) {
 	wrapped := "(async () => { " + js + "\n})().then(v => JSON.stringify(v === undefined ? null : v))"
 	timeout := webEvalTimeout
 	if dl, ok := ctx.Deadline(); ok {
 		timeout = time.Until(dl)
 	}
 	raw, err := b.Call(ctx, "webview.eval", map[string]any{
-		"url": pageURL, "js": wrapped, "timeoutMs": timeout.Milliseconds(),
+		"url": pageURL, "js": wrapped, "timeoutMs": timeout.Milliseconds(), "blank": blank,
 	})
 	if err != nil {
 		return WebResult{}, err

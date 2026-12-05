@@ -181,7 +181,7 @@ class NativeReverseBridge(
     private suspend fun evalInWebView(params: WebEvalParams): WebEvalResult = evalLock.withLock {
         withContext(Dispatchers.Main) {
             withTimeout(params.timeoutMs) {
-                val view = page(params.url)
+                val view = page(params.url, params.blank)
                 val value = suspendCancellableCoroutine { cont ->
                     val id = "e${++seq}"
                     pending[id] = cont
@@ -195,9 +195,9 @@ class NativeReverseBridge(
         }
     }
 
-    /** The WebView with [url] loaded, loading it only when it is not the page already open. */
+    /** The WebView with [url] loaded, or a blank page at its origin, loading it only when it is not the page already open. */
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    private suspend fun page(url: String): WebView {
+    private suspend fun page(url: String, blank: Boolean): WebView {
         val view = webView ?: try {
             WebView(context).also { v ->
                 v.settings.javaScriptEnabled = true
@@ -222,16 +222,21 @@ class NativeReverseBridge(
             // Many TV ROMs ship without a WebView provider.
             throw IllegalStateException("此电视系统没有可用的 WebView：${t.message}")
         }
-        if (pageUrl != url) {
+        val key = if (blank) "blank:$url" else url
+        if (pageUrl != key) {
             val userAgent = if (WebLoginSite.entries.any { it.allowsNavigation(url) }) {
                 DESKTOP_CHROME_USER_AGENT
             } else {
                 WebSettings.getDefaultUserAgent(context)
             }
             if (view.settings.userAgentString != userAgent) view.settings.userAgentString = userAgent
-            pageUrl = url
+            pageUrl = key
             pageReady = CompletableDeferred()
-            view.loadUrl(url)
+            if (blank) {
+                view.loadDataWithBaseURL(url, "<!doctype html><html><head></head><body></body></html>", "text/html", "utf-8", null)
+            } else {
+                view.loadUrl(url)
+            }
         }
         pageReady?.await()
         return view

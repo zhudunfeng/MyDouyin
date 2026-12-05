@@ -6,7 +6,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/aisub"
 	"douyin/internal/dy"
+	"douyin/internal/media"
 	"douyin/internal/tiktok"
 )
 
@@ -299,53 +301,111 @@ func (a *app) subtitleOverlay(c *ui.Context, s *slot, at time.Duration, bottomIn
 	})
 }
 
-// subtitleMenu renders the player-bar caption toggle, auto-translate toggle & language picker.
+func (a *app) slotAISubKey(s *slot) string {
+	if s == nil || s.v.ID == "" {
+		return ""
+	}
+	if a.isTikTok() {
+		return "tt:" + s.v.ID
+	}
+	return "dy:" + s.v.ID
+}
+
+func (a *app) slotAISubSource(s *slot) aisub.StreamSource {
+	if s == nil || s.v.ID == "" {
+		return aisub.StreamSource{}
+	}
+	rawURL := s.v.PlayURL
+	var opts media.StreamOptions
+	if a.aiSub.on || a.aiSub.autoEnable && a.aiSub.cfg.Ready() {
+		if s.v.Live != nil {
+			opts = a.liveOptions()
+		} else {
+			opts = a.videoOptions(s.v)
+		}
+	}
+	if s.v.Live != nil {
+		if cands := liveCandidates(s.v, a.liveQuality, media.PreferH264); len(cands) > 0 {
+			idx := min(max(s.stream, 0), len(cands)-1)
+			rawURL = cands[idx]
+		}
+	}
+	return aisub.StreamSource{
+		Key:      a.slotAISubKey(s),
+		URL:      rawURL,
+		Headers:  opts.Headers,
+		Client:   opts.Client,
+		Live:     s.v.Live != nil,
+		Duration: s.v.Duration,
+		Media:    s.live,
+	}
+}
+
+// subtitleMenu renders the player-bar caption toggle, auto-translate toggle,
+// language picker, and AI real-time subtitle controls.
 func (a *app) subtitleMenu(c *ui.Context, s *slot) {
-	if !a.isTikTok() || s == nil || s.v.Live != nil || len(s.v.Subtitles) == 0 {
+	if s == nil || s.v.IsAlbum() {
 		return
 	}
+	hasTikTokSubs := a.isTikTok() && s.v.Live == nil && len(s.v.Subtitles) > 0
 	label := "字幕"
-	if a.subtitlesOff {
+	active := false
+	switch {
+	case a.aiSub.on:
+		label, active = "AI 字幕", true
+	case hasTikTokSubs && a.subtitlesOff:
 		label = "字幕关"
-	} else if !a.subTranslateOff {
-		label = "中文字幕"
+	case hasTikTokSubs && !a.subTranslateOff:
+		label, active = "中文字幕", true
+	case hasTikTokSubs:
+		active = true
 	}
-	b := chip(c.Key("subtitle"), label, !a.subtitlesOff)
+	b := chip(c.Key("subtitle"), label, active)
 	b.Label("字幕：" + label)
 	if b.Clicked() {
 		a.subtitleOpen = !a.subtitleOpen
 	}
-	barMenu(c, "subtitle-menu", b, &a.subtitleOpen, 168, func() {
-		if choice(c, "关闭字幕", a.subtitlesOff).Clicked() {
+	key := a.slotAISubKey(s)
+	barMenu(c, "subtitle-menu", b, &a.subtitleOpen, 184, func() {
+		offActive := !a.aiSub.on && (!hasTikTokSubs || a.subtitlesOff)
+		if choice(c, "关闭字幕", offActive).Clicked() {
 			a.subtitleOpen = false
-			a.subtitlesOff = true
-		}
-		if choice(c, "自动译为中文", !a.subtitlesOff && !a.subTranslateOff).Clicked() {
-			a.subtitleOpen = false
-			a.subtitlesOff = false
-			a.subTranslateOff = !a.subTranslateOff
-			if !a.subTranslateOff {
-				s.subTransFailed = false
-				a.ensureSubtitle(s)
+			a.setAISubEnabled(false, key)
+			if hasTikTokSubs {
+				a.subtitlesOff = true
 			}
 		}
-		for i, tr := range s.v.Subtitles {
-			selected := !a.subtitlesOff && i == s.subTrack
-			if choice(c, tr.Label, selected).Clicked() {
+		if hasTikTokSubs {
+			if choice(c, "自动译为中文", !a.aiSub.on && !a.subtitlesOff && !a.subTranslateOff).Clicked() {
 				a.subtitleOpen = false
+				a.setAISubEnabled(false, key)
 				a.subtitlesOff = false
-				a.subtitleLang = tr.Lang
-				s.subTrack = i
-				s.subPicked = true
-				if s.subLoadedURL != tr.URL {
-					s.subLoadedURL = ""
-					s.subRawCues = nil
-					s.subTransCues = nil
+				a.subTranslateOff = !a.subTranslateOff
+				if !a.subTranslateOff {
 					s.subTransFailed = false
 					a.ensureSubtitle(s)
 				}
 			}
+			for i, tr := range s.v.Subtitles {
+				selected := !a.aiSub.on && !a.subtitlesOff && i == s.subTrack
+				if choice(c, tr.Label, selected).Clicked() {
+					a.subtitleOpen = false
+					a.setAISubEnabled(false, key)
+					a.subtitlesOff = false
+					a.subtitleLang = tr.Lang
+					s.subTrack = i
+					s.subPicked = true
+					if s.subLoadedURL != tr.URL {
+						s.subLoadedURL = ""
+						s.subRawCues = nil
+						s.subTransCues = nil
+						s.subTransFailed = false
+						a.ensureSubtitle(s)
+					}
+				}
+			}
 		}
+		a.aiSubMenuItems(c, "dy-sub", key, func() { a.subtitleOpen = false }, nil)
 		a.subtitleSizeRow(c, "subtitle-size")
 	})
 }

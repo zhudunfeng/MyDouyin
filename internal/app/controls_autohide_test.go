@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -237,5 +238,52 @@ func TestEscapeClosesStagePopovers(t *testing.T) {
 				t.Fatalf("escape navigated back while closing %s popover: pages=%d", tc.name, len(a.pages))
 			}
 		})
+	}
+}
+
+// #143: with 沉浸播放 turned off in the settings, the overlays stay up as on
+// douyin.com instead of fading while the video plays, and stay off after a
+// restart.
+func TestControlsStayWithImmersiveOff(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "settings.json")
+	p := stub("推荐", 1)
+	p.list[0].v.Duration = 60 * time.Second
+	a := withRoots(&app{pages: []*page{p}})
+	a.loadSettings(file)
+	tt := newTester(a)
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("沉浸播放开关"); err != nil {
+		t.Fatalf("play settings missing 沉浸播放: %v", err)
+	}
+	a.settingsOpen = false
+	tt.Frame()
+
+	bar, ok := tt.Find("进度")
+	if !ok {
+		t.Fatal("controls should show initially")
+	}
+	tt.Move(bar.X+bar.W/2, bar.Y-200)
+	tt.Advance(controlsHideAfter + 500*time.Millisecond)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	for _, name := range []string{"进度", "@作者", "听抖音"} {
+		if _, ok := tt.Find(name); !ok {
+			t.Fatalf("immersive off: %s should stay visible past the timeout", name)
+		}
+	}
+	if tt.Cursor() == ui.CursorNone {
+		t.Fatal("immersive off: cursor should stay visible")
+	}
+
+	flushTestSettings(t, a)
+	reloaded := &app{}
+	reloaded.loadSettings(file)
+	if !reloaded.keepOverlay {
+		t.Fatal("reloaded settings lost 沉浸播放 off")
 	}
 }

@@ -327,8 +327,9 @@ object CoreBridge {
 ### `WS /api/v1/native/bridge` 反向 RPC 格式
 Go 发送：
 ```json
-{ "id": "req-1", "method": "webview.eval", "params": { "url": "https://www.youtube.com/robots.txt", "js": "...", "timeoutMs": 15000 } }
+{ "id": "req-1", "method": "webview.eval", "params": { "url": "https://www.youtube.com/robots.txt", "js": "...", "timeoutMs": 15000, "blank": true } }
 ```
+`blank` 为 true 时 Android 不联网，用 `loadDataWithBaseURL` 在 `url` 的源上开一个空页面再执行脚本：YouTube 签名要的脚本都由内核经代理取来，而 WebView 走不到内核的代理（#142）。
 Android 回复：
 ```json
 { "id": "req-1", "result": { "value": "...", "cookies": [] }, "error": "" }

@@ -1,5 +1,12 @@
 # PROGRESS
 
+## AI 实时字幕的已知局限（2026-12-04，#132）
+
+- 直播通过首批分段与当时的播放器时钟对齐，之后按分段序号接续。字幕延迟包含分段、转写和翻译时间。用本地 FLV 和 MPEG-TS 直播流验证了出音频，尚未在真实直播间测量字幕与画面的偏差。
+- PCM 能量门限会跳过静音和低能量底噪，服务返回高 `no_speech_prob` 的段也会被丢弃。有声背景音乐和人声仍可能同时触发转写。只返回纯文本的接口按整块音频显示字幕。
+- macOS 通过 HTTP 读取普通 MP4 音频时要求源站支持字节范围。Linux 需要系统 GStreamer 和对应的音频解码插件。
+- Windows Media Foundation 已通过零 CGO 交叉编译。MSI 的 SSH 连接超时，尚未实机验证。Linux GStreamer 的原生解码与定位在 arm64 Linux 来宾系统验证，amd64 完成了零 CGO 交叉编译。
+
 ## YouTube 固定画质、默认剧场、前贴片倒计时与后台更新的已知局限（2026-12-04，#128 #129 #130 #131）
 
 - **前贴片没法真跳过（#129）**：广告本来就没播，SABR 每次请求都把广告槽报成「拒绝」（`internal/media/sabr.go` 的 `adSkips`）。剩下的等待是 YouTube 服务器给的 backoff，时长约为广告长度的 0.8 倍（[yt-dlp #14646](https://github.com/yt-dlp/yt-dlp/issues/14646)、[iter.ca](https://iter.ca/post/yt-adblock/)），等待期间服务器不给任何正片分段，所以也没法在等的时候预取正片。网上流传的 `contentPlaybackContext.isInlinePlaybackNoAd: true` 已经失效：2026-12-04 用 WEB 客户端对 dQw4w9WgXcQ 请求 `/youtubei/v1/player`，带不带这个参数都返回 `SLOT_TRIGGER_EVENT_BEFORE_CONTENT` 的前贴片槽；另外 4 条视频直接要求人机验证，没测到。这次只做了倒计时和进度条，没在 App 里用真带广告的视频看过倒计时。

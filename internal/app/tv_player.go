@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/aisub"
 	"douyin/internal/hg"
 	"douyin/internal/hub"
 	"douyin/internal/media"
@@ -1719,7 +1720,11 @@ func (a *app) tvStage(c *ui.Context, t *tvApp, tp *tvPlayer) {
 			c.After(250 * time.Millisecond)
 		}
 
-		a.tvSubtitleOverlay(c, tp, at, onOff(wantControls, float32(76), 28), bounds.H)
+		subBottom := onOff(wantControls, float32(76), 28)
+		hasNative := tp.subIdx >= 0 && len(tp.cues) > 0
+		if !a.syncAndDrawAISubtitle(c, "tv", tp.aiSubSource(), at, tp.paused, hasNative, subBottom, bounds.H) {
+			a.tvSubtitleOverlay(c, tp, at, subBottom, bounds.H)
+		}
 		a.tvStageStatus(c, tp)
 		a.stageIndicator(c)
 
@@ -2435,18 +2440,44 @@ func (a *app) tvStreamMenu(c *ui.Context, tp *tvPlayer) {
 	})
 }
 
+func (tp *tvPlayer) aiSubKey() string {
+	if tp == nil {
+		return ""
+	}
+	if tp.live {
+		return "tvlive:" + tvFirst(tp.channel.Name, tp.streamURL())
+	}
+	return fmt.Sprintf("tv:%s:%d:%d", tvFirst(tp.vod.ID, tp.detail.Vod.ID, tp.title()), tp.routeIdx, tp.epIdx)
+}
+
+func (tp *tvPlayer) aiSubSource() aisub.StreamSource {
+	if tp == nil {
+		return aisub.StreamSource{}
+	}
+	return aisub.StreamSource{
+		Key:      tp.aiSubKey(),
+		URL:      tp.streamURL(),
+		Headers:  tp.headers(),
+		Live:     tp.live,
+		Duration: tp.duration(),
+		Media:    tp.pl.live,
+	}
+}
+
 func (a *app) tvSubMenu(c *ui.Context, tp *tvPlayer) {
-	label := onOff(tp.subIdx >= 0, "字幕", "字幕关")
-	btn := chip(c.Key("tv-sub"), label, tp.subIdx >= 0)
+	label := onOff(a.aiSub.on, "AI 字幕", onOff(tp.subIdx >= 0, "字幕", "字幕关"))
+	btn := chip(c.Key("tv-sub"), label, a.aiSub.on || tp.subIdx >= 0)
 	btn.Label("字幕：" + label)
 	if btn.Clicked() {
 		open := !tp.subMenuOpen
 		a.tvCloseMenus(tp)
 		tp.subMenuOpen = open
 	}
+	key := tp.aiSubKey()
 	barMenu(c, "tv-sub-menu", btn, &tp.subMenuOpen, 300, func() {
-		if choice(c, "关闭字幕", tp.subIdx < 0).Clicked() {
+		if choice(c, "关闭字幕", !a.aiSub.on && tp.subIdx < 0).Clicked() {
 			tp.subMenuOpen = false
+			a.setAISubEnabled(false, key)
 			a.tvLoadSubtitle(tp, -1)
 		}
 		var subs []tvbox.SubtitleTrack
@@ -2459,8 +2490,9 @@ func (a *app) tvSubMenu(c *ui.Context, tp *tvPlayer) {
 				label := tvSubtitleLabel(s, i)
 				n := labels[label] + 1
 				labels[label] = n
-				if tvSubChoice(c, i, label, n, i == tp.subIdx).Clicked() {
+				if tvSubChoice(c, i, label, n, !a.aiSub.on && i == tp.subIdx).Clicked() {
 					tp.subMenuOpen = false
+					a.setAISubEnabled(false, key)
 					if i != tp.subIdx {
 						a.tvLoadSubtitle(tp, i)
 					}
@@ -2472,6 +2504,7 @@ func (a *app) tvSubMenu(c *ui.Context, tp *tvPlayer) {
 				a.tvSearchOnlineSubs(tp)
 			}
 		}
+		a.aiSubMenuItems(c, "tv-sub", key, func() { tp.subMenuOpen = false }, func() { a.tvLoadSubtitle(tp, -1) })
 		a.subtitleSizeRow(c, "tv-sub-size")
 	})
 }

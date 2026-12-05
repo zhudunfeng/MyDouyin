@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -160,8 +161,9 @@ func TestYouTubeSignsInTVWebView(t *testing.T) {
 				ID     string `json:"id"`
 				Method string `json:"method"`
 				Params struct {
-					URL string `json:"url"`
-					JS  string `json:"js"`
+					URL   string `json:"url"`
+					JS    string `json:"js"`
+					Blank bool   `json:"blank"`
 				} `json:"params"`
 			}
 			if wsjson.Read(ctx, conn, &req) != nil {
@@ -181,8 +183,10 @@ func TestYouTubeSignsInTVWebView(t *testing.T) {
 					step, value = s.mark, s.value
 				}
 			}
-			if req.Method != "webview.eval" || req.Params.URL != ytSignPage {
-				step = "bad " + req.Method + " " + req.Params.URL
+			// blank: the WebView does not fetch the page, which it would without
+			// the proxy the core uses (#142).
+			if req.Method != "webview.eval" || req.Params.URL != ytSignPage || !req.Params.Blank {
+				step = fmt.Sprintf("bad %s %s blank=%t", req.Method, req.Params.URL, req.Params.Blank)
 			}
 			mu.Lock()
 			steps = append(steps, step)

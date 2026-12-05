@@ -174,20 +174,21 @@ func (w *WarmVideo) OpenContext(ctx context.Context, _ bool) (*Live, error) {
 // Live wraps a mygo/ui/video player (Media Foundation + D3D11 GPU textures)
 // and owns any loopback proxy route created for custom HTTP headers / HLS.
 type Live struct {
-	mu          sync.Mutex
-	vp          *ui.VideoPlayer
-	release     func()
-	vod         bool
-	paused      bool
-	closed      bool
-	speed       float64
-	muted       bool
-	pendingSeek time.Duration
-	hasPending  bool
-	seeking     bool
-	seekTarget  time.Duration
-	seekSince   time.Time
-	diagRoute   *proxyRoute // cleared after logging an asynchronous Media Engine failure
+	mu            sync.Mutex
+	vp            *ui.VideoPlayer
+	release       func()
+	vod           bool
+	paused        bool
+	closed        bool
+	speed         float64
+	muted         bool
+	pendingSeek   time.Duration
+	hasPending    bool
+	seeking       bool
+	seekTarget    time.Duration
+	seekSince     time.Time
+	subtitleInput subtitleLocation
+	diagRoute     *proxyRoute // cleared after logging an asynchronous Media Engine failure
 
 	// split plays the sound of a stream the proxy split (SplitAudio); nil
 	// while Media Foundation plays it with the picture.
@@ -277,7 +278,9 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 		if err != nil {
 			return nil, err
 		}
-		return newLive(vp, nil, vod, opts), nil
+		l := newLive(vp, nil, vod, opts)
+		l.subtitleInput.url = norm
+		return l, nil
 	}
 	opts.mfRawMP2 = !vod
 	proxyURL, rel, err := localProxy.registerOptions(ctx, norm, opts, vod)
@@ -799,6 +802,10 @@ func createSourceReader(path string, enableVideoProc bool) (uintptr, error) {
 		return 0, err
 	}
 	procCoInitializeEx.Call(0, 0) // COINIT_MULTITHREADED (S_FALSE / RPC_E_CHANGED_MODE are fine)
+	return createSourceReaderOnThread(path, enableVideoProc)
+}
+
+func createSourceReaderOnThread(path string, enableVideoProc bool) (uintptr, error) {
 	var attrs uintptr
 	if enableVideoProc {
 		if hr, _, _ := procMFCreateAttributes.Call(uintptr(unsafe.Pointer(&attrs)), 1); !mfFailed(hr) {

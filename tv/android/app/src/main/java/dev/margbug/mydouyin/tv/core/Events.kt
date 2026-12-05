@@ -61,7 +61,13 @@ data class BridgeRequest(val id: String, val method: String, val params: JsonObj
 data class BridgeResponse(val id: String, val result: JsonElement? = null, val error: String = "")
 
 @Serializable
-data class WebEvalParams(val url: String = "about:blank", val js: String, val timeoutMs: Long = 15_000)
+data class WebEvalParams(
+    val url: String = "about:blank",
+    val js: String,
+    val timeoutMs: Long = 15_000,
+    /** An empty document at [url]'s origin, fetched from nowhere: the WebView has no route to the core's proxy. */
+    val blank: Boolean = false,
+)
 
 @Serializable
 data class WebEvalResult(val value: String = "", val cookies: List<String> = emptyList())

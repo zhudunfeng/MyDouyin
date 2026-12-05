@@ -172,6 +172,10 @@ func ParseSIDX(data []byte, boxStartOffset uint64) (*SIDX, error) {
 // ParseInitTrack extracts timescale, edit-list offsets, trex defaults, and
 // AVC/HEVC/AAC codec configuration from an fMP4 init segment (ftyp + moov).
 func ParseInitTrack(initData []byte) (*InitTrackMeta, error) {
+	return parseInitTrack(initData, true)
+}
+
+func parseInitTrack(initData []byte, readCodec bool) (*InitTrackMeta, error) {
 	topBoxes, err := parseBoxes(initData, 0)
 	if err != nil {
 		return nil, fmt.Errorf("media: parse init boxes: %w", err)
@@ -310,6 +314,9 @@ func ParseInitTrack(initData []byte) (*InitTrackMeta, error) {
 	}
 	if minfBox == nil {
 		return nil, errors.New("media: mdia missing minf box")
+	}
+	if !readCodec {
+		return meta, nil
 	}
 
 	minfKids, err := parseBoxes(minfBox.payload(initData, 0), minfBox.payloadOffset())
@@ -826,6 +833,9 @@ func parseDashTraf(segData []byte, moof, traf mp4Box, mdat *mp4Box, meta *InitTr
 	p := tfhd.payload(segData, 0)
 	if len(p) < 8 {
 		return nil, errors.New("media: truncated tfhd")
+	}
+	if meta.TrackID != 0 && binary.BigEndian.Uint32(p[4:8]) != meta.TrackID {
+		return nil, nil
 	}
 	flags := uint32(p[1])<<16 | uint32(p[2])<<8 | uint32(p[3])
 	pos := 8

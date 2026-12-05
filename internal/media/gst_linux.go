@@ -225,25 +225,28 @@ func (w *WarmVideo) OpenContext(ctx context.Context, _ bool) (*Live, error) {
 		}
 		return nil, err
 	}
-	return newLive(vp, rel, true, w.loudness), nil
+	l := newLive(vp, rel, true, w.loudness)
+	l.subtitleInput.url = pu
+	return l, nil
 }
 
 // Live wraps a mygo/ui/video player (GStreamer) and owns any loopback proxy
 // route created for custom HTTP headers / HLS / DASH / SABR / CENC.
 type Live struct {
-	mu          sync.Mutex
-	vp          *ui.VideoPlayer
-	release     func()
-	vod         bool
-	paused      bool
-	closed      bool
-	speed       float64
-	muted       bool
-	pendingSeek time.Duration
-	hasPending  bool
-	seeking     bool
-	seekTarget  time.Duration
-	seekSince   time.Time
+	subtitleInput subtitleLocation
+	mu            sync.Mutex
+	vp            *ui.VideoPlayer
+	release       func()
+	vod           bool
+	paused        bool
+	closed        bool
+	speed         float64
+	muted         bool
+	pendingSeek   time.Duration
+	hasPending    bool
+	seeking       bool
+	seekTarget    time.Duration
+	seekSince     time.Time
 
 	userVol     float64
 	normEnabled bool
@@ -309,6 +312,7 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 	var (
 		vp      *ui.VideoPlayer
 		release func()
+		input   = norm
 	)
 	if isLocal {
 		if len(opts.DecryptKey) != 0 {
@@ -331,9 +335,11 @@ func openStreamOptions(ctx context.Context, source string, opts StreamOptions, v
 			rel()
 			return nil, err
 		}
-		release = rel
+		release, input = rel, proxyURL
 	}
-	return newLive(vp, release, vod, opts), nil
+	l := newLive(vp, release, vod, opts)
+	l.subtitleInput.url = input
+	return l, nil
 }
 
 func openVideoURL(pu string) (*ui.VideoPlayer, error) {
@@ -595,8 +601,7 @@ func (l *Live) Close() error {
 
 type File struct {
 	Duration time.Duration
-	Width    int
-	Height   int
+	W, H     int
 }
 
 func Open(path string) (*File, error) {
@@ -611,10 +616,10 @@ func (f *File) Video() (*VideoDecoder, error) {
 	return nil, errors.New("media: offline video decoding is not yet implemented on Linux")
 }
 
-func (v *VideoDecoder) Rewind() error               { return io.EOF }
+func (v *VideoDecoder) Rewind() error                { return io.EOF }
 func (v *VideoDecoder) RewindTo(time.Duration) error { return io.EOF }
 func (v *VideoDecoder) Next() (ui.VideoFrame, error) { return ui.VideoFrame{}, io.EOF }
-func (v *VideoDecoder) Close() error                { return nil }
+func (v *VideoDecoder) Close() error                 { return nil }
 
 type AudioDecoder struct{}
 
