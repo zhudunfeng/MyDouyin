@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,6 +19,31 @@ type huangguoTestService struct {
 	playerStubHGService                  // 已有的离线播放服务。
 	current             string           // 用户当前选择的线路。
 	routes              []huangguo.Route // 可切换的候选地址。
+}
+
+// huangguoDownloadTestService 为下载任务提供受控本地文件写入。
+type huangguoDownloadTestService struct {
+	*huangguoTestService
+	called []string // 已请求下载的分集 ID。
+}
+
+// DownloadEpisode 模拟客户端写入完整文件并报告一个分片。
+func (s *huangguoDownloadTestService) DownloadEpisode(_ context.Context, episodeID, dst string, progress func(done, total int64)) error {
+	s.called = append(s.called, episodeID)
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst+".part", []byte("temporary"), 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(dst + ".part")
+	if err := os.WriteFile(dst, []byte("cached:"+episodeID), 0o644); err != nil {
+		return err
+	}
+	if progress != nil {
+		progress(1, 1)
+	}
+	return nil
 }
 
 // CurrentURL 返回测试服务的当前线路。
@@ -88,11 +114,43 @@ func TestHuangguoSettingsRoundTrip(t *testing.T) {
 	a.mode = modeHuangguo
 	a.huangguoURL = "https://two.example"
 	a.huangguoRoutes = []huangguo.Route{{Name: "备用", URL: "https://two.example", Kind: "content"}}
+	a.huangguoSaveDir = filepath.Join(t.TempDir(), "huangguo-videos")
 	flushTestSettings(t, a)
 	b := withRoots(&app{pages: []*page{stub("推荐", 1)}})
 	b.loadSettings(file)
-	if b.mode != modeHuangguo || b.huangguoURL != a.huangguoURL || len(b.huangguoRoutes) != 1 || b.huangguoRoutes[0].Name != "备用" {
+	if b.mode != modeHuangguo || b.huangguoURL != a.huangguoURL || b.huangguoSaveDir != a.huangguoSaveDir || len(b.huangguoRoutes) != 1 || b.huangguoRoutes[0].Name != "备用" {
 		t.Fatalf("线路配置未完整往返: %v", b.current())
+	}
+}
+
+// TestHuangguoSeriesDownloadAndCachePlayback 验证整剧缓存去重、临时文件清理和本地播放优先。
+func TestHuangguoSeriesDownloadAndCachePlayback(t *testing.T) {
+	root := t.TempDir()
+	base := &huangguoTestService{current: "https://one.example", routes: []huangguo.Route{{Name: "主线", URL: "https://one.example", Kind: "content"}}}
+	svc := &huangguoDownloadTestService{huangguoTestService: base}
+	h := newHGApp(hg.Config{})
+	h.source, h.svc = hub.Huangguo, svc
+	a := &app{mode: modeHuangguo, hg: h, huangguoSaveDir: root, posted: make(chan func(), 32)}
+	series := hg.Series{ID: "42", Title: "缓存短剧"}
+	eps := []hg.Episode{{ID: "42:1", Index: 1, Title: "开场"}, {ID: "42:2", Index: 2, Title: "转折"}}
+	a.huangguoStartSeriesDownload(series, eps, root, "缓存")
+	for len(a.huangguoDownloads) > 0 {
+		(<-a.posted)()
+	}
+	if len(svc.called) != 2 {
+		t.Fatalf("下载调用=%v", svc.called)
+	}
+	for i, ep := range eps {
+		path := huangguoEpisodePath(root, series, ep, i+1)
+		if b, err := os.ReadFile(path); err != nil || string(b) != "cached:"+ep.ID {
+			t.Fatalf("缓存文件=%s 内容=%q 错误=%v", path, b, err)
+		}
+		if _, err := os.Stat(path + ".part"); !os.IsNotExist(err) {
+			t.Fatalf("临时文件仍存在：%s", path+".part")
+		}
+	}
+	if _, ok := a.huangguoCachedPlayback(h, series, eps[0]); !ok {
+		t.Fatal("完整缓存没有优先作为本地播放源")
 	}
 }
 

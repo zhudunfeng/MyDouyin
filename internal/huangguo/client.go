@@ -78,7 +78,7 @@ type Route struct {
 
 // Config 描述单个黄果客户端的线路与运行目录。
 type Config struct {
-	RuntimeDir string       // 临时文件所属目录，客户端本身不写媒体或签名信息。
+	RuntimeDir string       // 黄果下载临时文件所属的项目 runtime 目录。
 	BaseURL    string       // 用户当前手动选择的内容线路。
 	Routes     []Route      // 用户维护的完整线路列表。
 	HTTPClient *http.Client // 可注入测试传输，默认使用系统 HTTPS 传输。
@@ -94,6 +94,7 @@ type Client struct {
 	revision    uint64                  // 配置代次，防止旧线路的并发响应重新写入缓存。
 	http        *http.Client            // 禁止自动重定向的匿名页面请求器。
 	media       *http.Client            // 按资源与来源域注入凭据的媒体请求器。
+	runtimeDir  string                  // 下载 .part 临时文件目录。
 }
 
 // DefaultRoutes 返回用户给出的四个入口，副本可直接供设置页编辑。
@@ -131,7 +132,7 @@ func New(cfg Config) (*Client, error) {
 	if copyClient.Timeout == 0 {
 		copyClient.Timeout = 20 * time.Second
 	}
-	c := &Client{http: &copyClient, pages: make(map[string]cachedDetail)}
+	c := &Client{http: &copyClient, pages: make(map[string]cachedDetail), runtimeDir: strings.TrimSpace(cfg.RuntimeDir)}
 	tr := hc.Transport
 	if tr == nil {
 		tr = http.DefaultTransport

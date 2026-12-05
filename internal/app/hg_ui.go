@@ -973,7 +973,7 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 				}
 
 				// Primary CTA + Favorite toggle
-				ui.Row(c.Key("hg-detail-actions")).Gap(10).Margin(6, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("hg-detail-actions")).Gap(10).Margin(6, 0, 0, 0).AlignItems(ui.Center).Wrap().Children(func() {
 					if s.IsUpcoming() && len(p.episodes) == 0 {
 						localRes := a.hgLocalReserved(p.seriesID)
 						cloudRes := a.hgCloudReserved(p.seriesID)
@@ -1038,6 +1038,34 @@ func (a *app) hgDetailView(c *ui.Context, h *hgApp, p *hgPage) {
 					})
 					if favBtn.Clicked() {
 						a.hgToggleFavorite(p.series)
+					}
+					if h.hubSource() == hub.Huangguo && len(p.episodes) > 0 && a.huangguoCanDownload(h) {
+						root := a.huangguoSaveDirectory()
+						busy := a.huangguoDownloadIsActive(p.series, root)
+						cacheLabel := a.huangguoTaskLabel(p.series, root)
+						if cacheLabel == "" {
+							cacheLabel = "缓存全剧"
+						}
+						cacheBtn := ui.ButtonBase(c.Key("hg-detail-cache-series")).Height(38).PaddingX(15).Gap(6).
+							AlignItems(ui.Center).FocusRing(false).Label(cacheLabel).Disabled(busy)
+						cacheBtn.Background(onOff(busy, pal.well, pal.pillBg)).Border(1, pal.pillBorder)
+						cacheBtn.Children(func() {
+							ui.Icon(c, onOff(busy, iconDownload, iconDownload)).Size(14, 14).TextColor(pal.text)
+							ui.Text(c, cacheLabel).FontSize(13).FontWeight(600).TextColor(pal.text).SingleLine()
+						})
+						if cacheBtn.Clicked() {
+							a.huangguoStartSeriesDownload(p.series, p.episodes, root, "缓存")
+						}
+						saveBtn := ui.ButtonBase(c.Key("hg-detail-save-series-as")).Height(38).PaddingX(15).Gap(6).
+							AlignItems(ui.Center).FocusRing(false).Label("另存剧集")
+						saveBtn.Background(onOff(saveBtn.Hovered(), pal.pillHoverBg, pal.pillBg)).Border(1, pal.pillBorder)
+						saveBtn.Children(func() {
+							ui.Icon(c, iconDownload).Size(14, 14).TextColor(pal.text)
+							ui.Text(c, "另存剧集").FontSize(13).FontWeight(600).TextColor(pal.text).SingleLine()
+						})
+						if saveBtn.Clicked() {
+							a.huangguoChooseSeriesDir(p.series, p.episodes)
+						}
 					}
 				})
 			})

@@ -1090,7 +1090,14 @@ func (a *app) hgLoadEpisodeStream(hp *hgPlayer, ep hg.Episode, cachedPB *hg.Play
 			return players{}, lastErr
 		}
 
+		localTried := false
 		resolveFresh := func() (hg.Playback, error) {
+			if !localTried && h.hubSource() == hub.Huangguo {
+				localTried = true
+				if localPB, ok := a.huangguoCachedPlayback(h, hp.series, ep); ok {
+					return localPB, nil
+				}
+			}
 			rctx, rcancel := context.WithTimeout(ctx, hgRequestTimeout)
 			defer rcancel()
 			return svc.ResolvePlayback(rctx, ep.ID)

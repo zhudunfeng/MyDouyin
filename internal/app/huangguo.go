@@ -181,6 +181,7 @@ func (a *app) ensureHuangguo() *hgApp {
 
 // closeDramaModes 关闭所有短剧状态并完成各自历史落盘。
 func (a *app) closeDramaModes() {
+	a.huangguoCancelDownloads()
 	a.stashDramaState()
 	for _, h := range a.dramaStates() {
 		if h != nil {
@@ -476,6 +477,24 @@ func (a *app) huangguoSettings(c *ui.Context, group func(string, func()), row fu
 				}
 			}
 		})
+	})
+	group("视频保存", func() {
+		row("缓存目录", "缓存全剧默认写入此目录；留空使用系统 Downloads/MyDouyin-Huangguo", func() {
+			ui.Row(c.Key("huangguo-save-dir-wrap")).Width(320).Height(32).PaddingX(10).Gap(6).AlignItems(ui.Center).
+				Background(pal.searchTint).Border(1, onOff(c.Focused(a.huangguoSaveDirBox), pal.focusBorder, pal.searchBorder)).Children(func() {
+				ui.TextInputBase(c.Key("huangguo-save-dir"), &a.huangguoSaveDir).Bind(&a.huangguoSaveDirBox).Grow(1).
+					Placeholder(huangguoDefaultSaveDir()).FontSize(12).Label("黄果视频缓存目录")
+			})
+			if ui.Button(c.Key("huangguo-pick-save-dir"), "选择目录").Clicked() {
+				a.huangguoPickSaveDir()
+			}
+			if ui.Button(c.Key("huangguo-open-save-dir"), "打开目录").Clicked() {
+				if err := a.huangguoEnsureDownloadDir(); err != nil {
+					a.toast = "打不开黄果缓存目录：" + err.Error()
+				}
+			}
+		})
+		row("当前目录", a.huangguoDownloadStatusText(), nil)
 	})
 	group("当前支持范围", func() {
 		row("公开解析", "支持 AI短剧、AI漫剧、搜索、选集与播放；评论、弹幕、账号和加密封面暂不支持。", func() {})

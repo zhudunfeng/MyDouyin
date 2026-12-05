@@ -37,7 +37,9 @@ Go 移植增加了 MyDouyin 的 `hg.Service` 数据映射、用户可配置镜�
 
 `RefreshRoutes` 是由用户操作触发的扩展。它只读取已配置的 `entry` / `publication` 页面内明确标注为地址、线路、入口或访问方式的 HTTPS 根地址锚点，不执行 JavaScript，不猜测官方配置 API。仅含 JavaScript 的地址发布页将返回 `HG_ROUTE_DISCOVERY_EMPTY` 并保留现配置。
 
-客户端不写下载文件、封面缓存、签名播放地址或认证头。调用方的临时文件统一放在项目 `runtime/`。普通设置、收藏和历史由现有应用持久化机制管理。
+封面缓存仍由桌面调用方写入项目 `runtime/huangguo/covers`，签名播放地址和认证头只保存在内存。视频下载由客户端的 `DownloadEpisode` 完成：它复用同一分集的 UAV 播放解析和 `PlaybackClient(episodeID)` 认证快照，支持有限层级主播放列表、已结束媒体列表、`#EXT-X-MAP` 和普通分片，拒绝 AES-128/SAMPLE-AES 等加密 HLS。下载先写项目 `runtime/huangguo/downloads` 下的临时文件，成功后发布到目标目录，取消或失败会清理临时文件。
+
+桌面设置中的 `huangguoSaveDir` 是黄果视频缓存和默认保存目录，留空时使用系统 Downloads 下的 `MyDouyin-Huangguo`。剧集详情页的“缓存全剧”按分集顺序写入该目录的剧集子目录；“另存剧集”通过系统目录选择器写入用户指定目录。完整缓存文件会在播放时优先打开，文件不存在或本地播放器打开失败时回退到在线 UAV HLS。普通设置、收藏和历史由现有应用持久化机制管理。
 
 ## 明确未支持的能力
 
@@ -47,14 +49,14 @@ UAV 固定提交没有榜单、上新日历、热搜、搜索建议、剧季、�
 
 ## 验证
 
-`go test ./internal/huangguo` 完全使用受控内存 HTTP 传输，覆盖目录过滤、真实分集身份、播放信息新鲜度、认证头作用范围、非法播放响应、线路回退、手动切换不触网、发布页不执行脚本、分页、配置代次竞争、媒体重定向和取消行为。`go vet ./internal/huangguo` 检查静态问题。测试不访问黄果线上站点。
+`go test ./internal/huangguo` 完全使用受控内存 HTTP 传输，覆盖目录过滤、真实分集身份、播放信息新鲜度、认证头作用范围、非法播放响应、线路回退、手动切换不触网、发布页不执行脚本、分页、配置代次竞争、媒体重定向、HLS 主列表选择、分片原子写入、加密 HLS 拒绝和取消行为。`go vet ./internal/huangguo` 检查静态问题。测试不访问黄果线上站点。
 
 黄果播放错误在显示或打印前应调用 `SanitizeError`，以隐藏标准库 URL 错误中的签名查询和临时认证值。该函数保留 `errors.Is` / `errors.As` 所需原因链。
 
 ### 2026-12-05 集成验证结果
 
 - 通过 `go test ./internal/huangguo ./internal/core ./internal/hub -count=1`。
-- 通过 `go test ./internal/app -run '^(TestDrama|TestHuangguo|TestHG|TestHongguo|TestMode|TestHub|TestSettings|TestShortcut)' -count=1 -parallel=1`。覆盖原生模式入口、设置编辑/持久化、同集同进度切线、暂停保留、非法配置恢复及跨来源回调。
+- 黄果专项通过 `go test ./internal/app -run 'TestHuangguo|TestHG' -count=1 -parallel=1`，覆盖原生模式入口、线路设置、保存目录持久化、整剧缓存任务、临时文件清理、本地缓存优先播放、同集同进度切线、暂停保留、非法配置恢复及跨来源回调。
 - 通过 `go vet ./internal/huangguo ./internal/core ./internal/app ./internal/hub` 与 Windows 主程序开发构建。
 - 全仓 `go test ./... -count=1 -timeout=120s` 未通过。失败包含 `cmd/drama-preview` 缺失 `clips/*.mp4`、红果/人人的 Windows `0600` 权限断言、Companion 配置目录干扰、媒体循环/seek/倍速时序和 EAC3/FFmpeg 数据比较。并行专项运行另出现过红果 HEVC 修复用例失败，单独和串行重跑通过。这些限制保留原实现，没有顺手修改无关功能。
 - Android TV 已接入模式与线路设置，但本机缺少 Android SDK，未完成 APK 构建。
