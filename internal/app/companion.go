@@ -175,7 +175,7 @@ func (a *app) companionWebEval(ctx context.Context, req companion.WebEvalRequest
 // companionEngine starts this machine's TVBox T3 engine for a TV.
 func (a *app) companionEngine(ctx context.Context) (string, error) {
 	var t *tvApp
-	a.call(func() { t = a.ensureTV() })
+	a.call(func() { t = a.ensureTVSource(modeTVBox) })
 	cs := t.companion()
 	if cs == nil {
 		return "", errors.New("电脑上没有安卓源引擎")

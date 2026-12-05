@@ -17,6 +17,7 @@ import (
 	"douyin/internal/dy"
 	"douyin/internal/huangguo"
 	"douyin/internal/jmcomic"
+	"douyin/internal/jptt"
 	"douyin/internal/yt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -27,55 +28,59 @@ import (
 // (连播, the bullet comments, the definition, the volume). They live beside
 // the login's cookies.
 type settings struct {
-	JMComicRoutes   []jmcomic.Route  `json:"jmcomicRoutes,omitempty"`   // 漫画候选访问地址。
-	JMComicURL      string           `json:"jmcomicURL,omitempty"`      // 漫画当前访问地址。
-	JMComicShunt    int              `json:"jmcomicShunt,omitempty"`    // 漫画分流线路。
-	JMComicReadMode string           `json:"jmcomicReadMode,omitempty"` // 漫画阅读模式。
-	JMComicSaveDir  string           `json:"jmcomicSaveDir,omitempty"`  // 漫画整本下载的默认根目录。
-	AutoNext        bool             `json:"autoNext"`
-	SkipLive        bool             `json:"skipLive,omitempty"`
-	LoudnessNorm    bool             `json:"loudnessNorm,omitempty"` // 音量均衡
-	Danmaku         bool             `json:"danmaku"`
-	DanmakuSpeed    float64          `json:"danmakuSpeed,omitempty"`
-	DanmakuSize     float32          `json:"danmakuSize,omitempty"`
-	DanmakuWeight   int              `json:"danmakuWeight,omitempty"`
-	DanmakuStroke   string           `json:"danmakuStroke,omitempty"`
-	DanmakuOpacity  float32          `json:"danmakuOpacity,omitempty"`
-	DanmakuArea     float32          `json:"danmakuArea,omitempty"`
-	DanmakuMerge    *bool            `json:"danmakuMerge,omitempty"` // nil or true folds repeats into one, as 来了×12
-	DanmakuBlock    []string         `json:"danmakuBlock,omitempty"` // words whose bullet comments are not shown
-	Quality         string           `json:"quality"`                // "" or 智能 for Douyin's pick
-	LiveQuality     string           `json:"liveQuality,omitempty"`  // "" or 智能 for live default
-	Volume          float64          `json:"volume"`
-	PlaybackSpeed   float64          `json:"playbackSpeed"`
-	SpeedStep       float64          `json:"speedStep,omitempty"` // 调速步进 of the speed keys
-	Muted           bool             `json:"muted"`
-	AutoUpdate      bool             `json:"autoUpdate"`
-	Theme           string           `json:"theme,omitempty"` // "", "light", or "dark"
-	Mode            string           `json:"mode,omitempty"`
-	HuangguoURL     string           `json:"huangguoURL,omitempty"`     // 黄果当前线路。
-	HuangguoRoutes  []huangguo.Route `json:"huangguoRoutes,omitempty"`  // 黄果可配置候选线路。
-	HuangguoSaveDir string           `json:"huangguoSaveDir,omitempty"` // 黄果视频缓存与默认保存目录。
-	HGDirect        *bool            `json:"hgDirect,omitempty"`
-	HGSignerURL     string           `json:"hgSignerURL,omitempty"`
-	HGSignerToken   string           `json:"hgSignerToken,omitempty"`
-	HGFeedScope     string           `json:"hgFeedScope,omitempty"`    // what 红果刷剧 plays: "" for all, 真人剧 or 漫剧
-	HGFeedEpisodes  bool             `json:"hgFeedEpisodes,omitempty"` // 刷剧's wheel and ↑/↓ go to the next episode, not drama
-	HGSourceReader  bool             `json:"hgSourceReader,omitempty"` // Media Engine here rejected 红果's HEVC (#52)
-	ProxyURL        string           `json:"proxyUrl,omitempty"`       // TikTok's proxy, http(s):// or socks5://; "" finds the system's
-	TikTokRegion    string           `json:"tiktokRegion,omitempty"`   // e.g. "US", "JP", "GB"
-	Subtitles       *bool            `json:"subtitles,omitempty"`      // nil or true shows WebVTT subtitles on TikTok
-	SubTranslate    *bool            `json:"subTranslate,omitempty"`   // nil or true translates non-Chinese subtitles to Chinese
-	SubtitleSize    float32          `json:"subtitleSize,omitempty"`   // 字幕大小, a scale of subSizes; 0 for 标准
-	SeeThrough      float64          `json:"seeThrough,omitempty"`     // the pinned window's and 小窗's 透明度, 0 to maxSeeThrough
-	CloseToTray     bool             `json:"closeToTray,omitempty"`    // 关闭窗口时缩到托盘 rather than quit
-	KeepOverlays    bool             `json:"keepOverlays,omitempty"`   // 沉浸播放 off: Douyin's overlays stay while it plays (#143)
-	Companion       bool             `json:"companion,omitempty"`      // 客厅伴侣服务: serve paired MyDouyin TVs on the LAN
-	UIScale         float32          `json:"uiScale,omitempty"`        // 界面大小, one of uiScales; 0 for 100%
-	YTQuality       int              `json:"ytQuality,omitempty"`      // MyYouTube's 固定画质, a height of ytQualities; 0 for 自动 (#128)
-	YTTheater       bool             `json:"ytTheater,omitempty"`      // MyYouTube opens videos in 剧场 (#130)
-	AISub           *aisub.Config    `json:"aiSub,omitempty"`          // AI 实时字幕用户自填接口配置
-	AISubAuto       bool             `json:"aiSubAuto,omitempty"`      // 无自带字幕时自动启用 AI 字幕
+	JPTTRoutes      []jptt.Route      `json:"jpttRoutes,omitempty"`      // JPTTVideo 候选页面线路。
+	JPTTURL         string            `json:"jpttURL,omitempty"`         // JPTTVideo 当前访问地址。
+	JPTTSessions    map[string]string `json:"jpttSessions,omitempty"`    // 各访问地址的用户会话。
+	JPTTUserAgent   string            `json:"jpttUserAgent,omitempty"`   // 页面与媒体浏览器标识。
+	JMComicRoutes   []jmcomic.Route   `json:"jmcomicRoutes,omitempty"`   // 漫画候选访问地址。
+	JMComicURL      string            `json:"jmcomicURL,omitempty"`      // 漫画当前访问地址。
+	JMComicShunt    int               `json:"jmcomicShunt,omitempty"`    // 漫画分流线路。
+	JMComicReadMode string            `json:"jmcomicReadMode,omitempty"` // 漫画阅读模式。
+	JMComicSaveDir  string            `json:"jmcomicSaveDir,omitempty"`  // 漫画整本下载的默认根目录。
+	AutoNext        bool              `json:"autoNext"`
+	SkipLive        bool              `json:"skipLive,omitempty"`
+	LoudnessNorm    bool              `json:"loudnessNorm,omitempty"` // 音量均衡
+	Danmaku         bool              `json:"danmaku"`
+	DanmakuSpeed    float64           `json:"danmakuSpeed,omitempty"`
+	DanmakuSize     float32           `json:"danmakuSize,omitempty"`
+	DanmakuWeight   int               `json:"danmakuWeight,omitempty"`
+	DanmakuStroke   string            `json:"danmakuStroke,omitempty"`
+	DanmakuOpacity  float32           `json:"danmakuOpacity,omitempty"`
+	DanmakuArea     float32           `json:"danmakuArea,omitempty"`
+	DanmakuMerge    *bool             `json:"danmakuMerge,omitempty"` // nil or true folds repeats into one, as 来了×12
+	DanmakuBlock    []string          `json:"danmakuBlock,omitempty"` // words whose bullet comments are not shown
+	Quality         string            `json:"quality"`                // "" or 智能 for Douyin's pick
+	LiveQuality     string            `json:"liveQuality,omitempty"`  // "" or 智能 for live default
+	Volume          float64           `json:"volume"`
+	PlaybackSpeed   float64           `json:"playbackSpeed"`
+	SpeedStep       float64           `json:"speedStep,omitempty"` // 调速步进 of the speed keys
+	Muted           bool              `json:"muted"`
+	AutoUpdate      bool              `json:"autoUpdate"`
+	Theme           string            `json:"theme,omitempty"` // "", "light", or "dark"
+	Mode            string            `json:"mode,omitempty"`
+	HuangguoURL     string            `json:"huangguoURL,omitempty"`     // 黄果当前线路。
+	HuangguoRoutes  []huangguo.Route  `json:"huangguoRoutes,omitempty"`  // 黄果可配置候选线路。
+	HuangguoSaveDir string            `json:"huangguoSaveDir,omitempty"` // 黄果视频缓存与默认保存目录。
+	HGDirect        *bool             `json:"hgDirect,omitempty"`
+	HGSignerURL     string            `json:"hgSignerURL,omitempty"`
+	HGSignerToken   string            `json:"hgSignerToken,omitempty"`
+	HGFeedScope     string            `json:"hgFeedScope,omitempty"`    // what 红果刷剧 plays: "" for all, 真人剧 or 漫剧
+	HGFeedEpisodes  bool              `json:"hgFeedEpisodes,omitempty"` // 刷剧's wheel and ↑/↓ go to the next episode, not drama
+	HGSourceReader  bool              `json:"hgSourceReader,omitempty"` // Media Engine here rejected 红果's HEVC (#52)
+	ProxyURL        string            `json:"proxyUrl,omitempty"`       // TikTok's proxy, http(s):// or socks5://; "" finds the system's
+	TikTokRegion    string            `json:"tiktokRegion,omitempty"`   // e.g. "US", "JP", "GB"
+	Subtitles       *bool             `json:"subtitles,omitempty"`      // nil or true shows WebVTT subtitles on TikTok
+	SubTranslate    *bool             `json:"subTranslate,omitempty"`   // nil or true translates non-Chinese subtitles to Chinese
+	SubtitleSize    float32           `json:"subtitleSize,omitempty"`   // 字幕大小, a scale of subSizes; 0 for 标准
+	SeeThrough      float64           `json:"seeThrough,omitempty"`     // the pinned window's and 小窗's 透明度, 0 to maxSeeThrough
+	CloseToTray     bool              `json:"closeToTray,omitempty"`    // 关闭窗口时缩到托盘 rather than quit
+	KeepOverlays    bool              `json:"keepOverlays,omitempty"`   // 沉浸播放 off: Douyin's overlays stay while it plays (#143)
+	Companion       bool              `json:"companion,omitempty"`      // 客厅伴侣服务: serve paired MyDouyin TVs on the LAN
+	UIScale         float32           `json:"uiScale,omitempty"`        // 界面大小, one of uiScales; 0 for 100%
+	YTQuality       int               `json:"ytQuality,omitempty"`      // MyYouTube's 固定画质, a height of ytQualities; 0 for 自动 (#128)
+	YTTheater       bool              `json:"ytTheater,omitempty"`      // MyYouTube opens videos in 剧场 (#130)
+	AISub           *aisub.Config     `json:"aiSub,omitempty"`          // AI 实时字幕用户自填接口配置
+	AISubAuto       bool              `json:"aiSubAuto,omitempty"`      // 无自带字幕时自动启用 AI 字幕
 
 	HuangguoFFmpegPath string `json:"huangguoFFmpegPath,omitempty"` // 黄果本地 MP4 封装程序路径或 PATH 命令。
 
@@ -202,6 +207,8 @@ func (a *app) loadSettings(file string) {
 	a.setDanmakuBlock(s.DanmakuBlock)
 	a.orbit.theme = s.Theme
 	a.mode = parseAppMode(s.Mode)
+	a.jpttURL, a.jpttRoutes = s.JPTTURL, slices.Clone(s.JPTTRoutes)
+	a.jpttSessions, a.jpttUserAgent = maps.Clone(s.JPTTSessions), s.JPTTUserAgent
 	a.jmRoutes = slices.Clone(s.JMComicRoutes)
 	a.jmURL = s.JMComicURL
 	a.jmShunt = s.JMComicShunt
@@ -281,6 +288,7 @@ func (a *app) current() settings {
 		aiSubCfg = &norm
 	}
 	return settings{
+		JPTTURL: a.jpttURL, JPTTRoutes: slices.Clone(a.jpttRoutes), JPTTSessions: maps.Clone(a.jpttSessions), JPTTUserAgent: a.jpttUserAgent,
 		JMComicRoutes: slices.Clone(a.jmRoutes), JMComicURL: a.jmURL, JMComicShunt: a.jmShunt,
 		JMComicReadMode: string(a.jmReadingMode()),
 		JMComicSaveDir:  strings.TrimSpace(a.jmSaveDir),
@@ -431,9 +439,10 @@ const (
 	settingsUpdate
 	settingsHuangguo // 黄果线路配置页。
 	settingsJMComic  // 漫画整本下载设置页。
+	settingsJPTT     // JPTTVideo 页面线路设置。
 )
 
-var settingsPageNames = [...]string{"播放", "AI 字幕", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新", "黄果短剧", "JMComic 漫画"}
+var settingsPageNames = [...]string{"播放", "AI 字幕", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新", "黄果短剧", "JMComic 漫画", "JPTTVideo"}
 
 // openSettings opens the settings on page p rather than the mode's own.
 func (a *app) openSettings(p settingsPage) {
@@ -446,6 +455,8 @@ func (a *app) openSettings(p settingsPage) {
 func (a *app) settingsDialog(c *ui.Context) {
 	if a.settingsOpen && !a.settingsWasOpen {
 		switch a.mode {
+		case modeJPTTVideo:
+			a.settingsPage = settingsJPTT
 		case modeJMComic:
 			a.settingsPage = settingsJMComic
 			a.jmSaveDirDraft = a.jmSaveDir
@@ -816,6 +827,8 @@ func (a *app) settingsBody(c *ui.Context) {
 		a.jmDownloadSettings(c)
 	case settingsTV:
 		a.tvSettings(c, group, row)
+	case settingsJPTT:
+		a.jpttSettings(c, group, row)
 	case settingsKeys:
 		pill := func(e ui.Element, name string, color ui.Color) {
 			e.Height(26).PaddingX(10).Radius(6).AlignItems(ui.Center).Background(pal.raised).Border(1, color).Children(func() {

@@ -13,8 +13,10 @@ import (
 	"douyin/internal/hg"
 	"douyin/internal/huangguo"
 	"douyin/internal/hub"
+	"douyin/internal/jptt"
 	"douyin/internal/rr"
 	"douyin/internal/tiktok"
+	"douyin/internal/tvbox"
 	"douyin/internal/yt"
 
 	"github.com/egoist/mygo/ui"
@@ -32,6 +34,12 @@ func newHubApp(t *testing.T) *app {
 	a.posted = make(chan func(), 64)
 	a.newHGService = func(hg.Config) (hg.Service, error) { return &fakeHGService{}, nil }
 	a.newHuangguoService = func(huangguo.Config) (hg.Service, error) { return &huangguoTestService{}, nil }
+	// 全来源搜索包含JPTT后，既有Hub与人人搜索用例同样必须使用离线传输。
+	a.newJPTTService = func(cfg jptt.Config) (tvbox.Service, error) {
+		cfg.HTTPClient = &http.Client{Transport: jpttOfflineTransport{}}
+		return jptt.New(cfg)
+	}
+	t.Cleanup(a.tvClose)
 	a.newBiliService = func(bili.Config) bili.Service { return &stubBiliService{} }
 	a.newYTService = func(yt.Config) yt.Service { return &stubYTService{} }
 	a.newRRService = func(rr.Config) rr.Service { return &stubRRService{} }

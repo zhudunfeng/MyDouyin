@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"douyin/internal/dy"
+	"douyin/internal/hub"
 	"douyin/internal/media"
 	"douyin/internal/tiktok"
+	"douyin/internal/tvbox"
 )
 
 type platformSnapshot struct {
@@ -72,6 +74,16 @@ func (a *app) applyProxySetting(raw string) error {
 	if _, err := tiktok.ParseProxy(trimmed); err != nil {
 		return err
 	}
+	// 先验证JPTT新快照，失败不改写正在使用的客户端或其他影视来源的代理。
+	var jpttSvc tvbox.Service
+	var jpttRoutes jpttRouting
+	if a.tvForSource(hub.JPTTVideo) != nil {
+		var err error
+		jpttSvc, jpttRoutes, err = a.buildJPTT(a.jpttRoutes, a.jpttURL, trimmed)
+		if err != nil {
+			return err
+		}
+	}
 	if a.tt != nil {
 		if err := a.tt.SetProxy(trimmed); err != nil {
 			return err
@@ -82,8 +94,8 @@ func (a *app) applyProxySetting(raw string) error {
 			return err
 		}
 	}
-	if a.tv != nil && a.tv.svc != nil {
-		if sp, ok := a.tv.svc.(interface{ SetProxy(string) error }); ok {
+	if t := a.tvForSource(hub.TVBox); t != nil && t.svc != nil {
+		if sp, ok := t.svc.(interface{ SetProxy(string) error }); ok {
 			if err := sp.SetProxy(trimmed); err != nil {
 				return err
 			}
@@ -91,6 +103,9 @@ func (a *app) applyProxySetting(raw string) error {
 	}
 	a.proxyURL = trimmed
 	a.proxyDraft = trimmed
+	if jpttSvc != nil {
+		a.jpttApplyClient(jpttSvc, jpttRoutes)
+	}
 	return nil
 }
 

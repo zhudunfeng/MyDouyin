@@ -30,6 +30,7 @@ import (
 	"douyin/internal/huangguo"
 	"douyin/internal/hub"
 	"douyin/internal/jmcomic"
+	"douyin/internal/jptt"
 	"douyin/internal/media"
 	"douyin/internal/rr"
 	"douyin/internal/tiktok"
@@ -528,6 +529,19 @@ type app struct {
 	ytWeb              ytWeb
 	rr                 *rrApp
 	tv                 *tvApp
+	tvModes            map[appMode]*tvApp                       // MyTV 与 JPTTVideo 各自拥有的浏览、播放和存储状态。
+	jpttURL            string                                   // JPTTVideo 当前选定线路。
+	jpttRoutes         []jptt.Route                             // JPTTVideo 候选页面线路。
+	jpttSessions       map[string]string                        // 用户自填会话，按规范化线路地址隔离。
+	jpttUADraft        string                                   // 尚未应用的浏览器标识草稿。
+	jpttUserAgent      string                                   // 用户自填页面与媒体浏览器标识。
+	jpttEditor         *jpttRouteEditor                         // 未提交的线路编辑草稿。
+	jpttDraft          string                                   // 新增线路地址草稿。
+	jpttDraftBox       ui.Handle                                // 新增地址输入框焦点。
+	jpttCookieDraft    string                                   // 当前线路会话草稿。
+	jpttCookieBox      ui.Handle                                // 会话输入框焦点。
+	jpttUABox          ui.Handle                                // 浏览器标识输入框焦点。
+	newJPTTService     func(jptt.Config) (tvbox.Service, error) // 离线测试可替换的JPTT客户端工厂。
 
 	// MyTikTok's state (platform.go, tt_web.go).
 	tt                   *tiktok.Client
@@ -2155,7 +2169,7 @@ func (a *app) escape() {
 		a.rrPop()
 		return
 	}
-	if a.mode == modeTVBox {
+	if a.isTVMode() {
 		a.tvEscape()
 		return
 	}
@@ -3881,7 +3895,7 @@ func Run() error {
 		case modeRenren:
 			a.ensureRR()
 			a.rrEnsureActiveLoaded()
-		case modeTVBox:
+		case modeTVBox, modeJPTTVideo:
 			a.ensureTV()
 			a.tvEnsureActiveLoaded()
 		case modeTikTok: // from Douyin's state, which it puts aside

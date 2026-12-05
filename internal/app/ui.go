@@ -102,7 +102,7 @@ func (a *app) view(c *ui.Context) {
 		a.mainVideo.off = !a.ytPlaying() || a.settingsOpen || a.upd.dialogOpen || a.brandMenuOpen || a.ytModalOpen() || a.picViewer.open
 	case modeRenren:
 		a.mainVideo.off = !a.rrPlaying() || a.settingsOpen || a.upd.dialogOpen || a.brandMenuOpen || a.rrModalOpen() || a.picViewer.open
-	case modeTVBox:
+	case modeTVBox, modeJPTTVideo:
 		a.mainVideo.off = !(a.tvPlaying() || a.tvLivePlaying()) || a.settingsOpen || a.upd.dialogOpen || a.brandMenuOpen || a.tvModalOpen() || a.picViewer.open
 	default:
 		a.mainVideo.off = giftOpen || a.group.open || a.picViewer.open || a.upd.dialogOpen || a.loginOpen && a.login.verify && a.web.v != nil
@@ -121,7 +121,7 @@ func (a *app) view(c *ui.Context) {
 
 	liveInputFocused := a.isShortVideo() && a.liveChat != nil && c.Focused(a.liveChat.input)
 	commentInputFocused := a.isShortVideo() && a.sheet != nil && a.sheet.tab == sheetTabComments && (c.Focused(a.sheet.draft.input) || a.sheet.draft.emojiOpen)
-	settingsInputFocused := c.Focused(a.hgSignerURLBox) || c.Focused(a.hgSignerTokenBox) || c.Focused(a.dmBlockBox) || c.Focused(a.huangguoDraftBox) || c.Focused(a.huangguoSaveDirBox) || c.Focused(a.jmSaveDirBox)
+	settingsInputFocused := a.jpttInputFocused(c) || c.Focused(a.hgSignerURLBox) || c.Focused(a.hgSignerTokenBox) || c.Focused(a.dmBlockBox) || c.Focused(a.huangguoDraftBox) || c.Focused(a.huangguoSaveDirBox) || c.Focused(a.jmSaveDirBox)
 	hgSearchFocused := a.isDramaMode() && a.hg != nil && c.Focused(a.hg.searchBox)
 	biliSearchFocused := a.mode == modeBili && a.bili != nil && c.Focused(a.bili.searchBox)
 	biliPlayerInputFocused := a.mode == modeBili && a.bili != nil &&
@@ -130,7 +130,7 @@ func (a *app) view(c *ui.Context) {
 	ytSearchFocused := a.mode == modeYouTube && a.yt != nil && c.Focused(a.yt.searchBox)
 	rrInputFocused := a.mode == modeRenren && a.rr != nil &&
 		(c.Focused(a.rr.searchBox) || c.Focused(a.rr.mobileBox) || c.Focused(a.rr.smsCodeBox))
-	tvInputFocused := a.mode == modeTVBox && a.tv != nil && a.tv.inputFocused(c)
+	tvInputFocused := a.isTVMode() && a.tv != nil && a.tv.inputFocused(c)
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
 	modalOpen := a.settingsOpen || a.upd.dialogOpen || a.loginOpen || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.ytModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.hubUI.open
 	textFocused := a.jmInputFocused(c) || liveInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || ytSearchFocused || rrInputFocused || tvInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput
@@ -212,7 +212,7 @@ func (a *app) view(c *ui.Context) {
 			a.rrView(c)
 			return
 		}
-		if a.mode == modeTVBox {
+		if a.isTVMode() {
 			a.tvView(c)
 			return
 		}
@@ -394,7 +394,7 @@ func (a *app) view(c *ui.Context) {
 		a.rrLoginDialog(c)
 		a.rrAccountDialog(c)
 	}
-	if a.mode == modeTVBox {
+	if a.isTVMode() {
 		a.tvSiteMenu(c)
 		a.tvSubDialog(c)
 	}
@@ -2053,7 +2053,7 @@ func (a *app) showsPlayer() bool {
 		return a.biliPlaying() || a.biliLivePlaying()
 	case modeRenren:
 		return a.rrPlaying()
-	case modeTVBox:
+	case modeTVBox, modeJPTTVideo:
 		return a.tvPlaying() || a.tvLivePlaying()
 	case modeYouTube:
 		return a.ytPlaying()

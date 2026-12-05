@@ -29,12 +29,15 @@ const (
 	modeYouTube
 	modeRenren
 	modeTVBox
-	modeHuangguo // 黄果短剧，追加枚举以保持既有模式编号。
-	modeJMComic  // JMComic 漫画，追加枚举保持旧模式编号。
+	modeHuangguo  // 黄果短剧，追加枚举以保持既有模式编号。
+	modeJMComic   // JMComic 漫画，追加枚举保持旧模式编号。
+	modeJPTTVideo // JPTTVideo 追加独立模式，保持既有编号。
 )
 
 func (m appMode) String() string {
 	switch m {
+	case modeJPTTVideo:
+		return "jpttvideo"
 	case modeJMComic:
 		return "jmcomic"
 	case modeHuangguo:
@@ -57,6 +60,8 @@ func (m appMode) String() string {
 
 func parseAppMode(s string) appMode {
 	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "jpttvideo", "jptt":
+		return modeJPTTVideo
 	case "jmcomic", "jm":
 		return modeJMComic
 	case "huangguo":
@@ -85,6 +90,8 @@ func (a *app) isShortVideo() bool {
 
 func (a *app) windowTitle() string {
 	switch a.mode {
+	case modeJPTTVideo:
+		return "JPTTVideo"
 	case modeJMComic:
 		return "MyJMComic"
 	case modeHuangguo:
@@ -107,6 +114,8 @@ func (a *app) windowTitle() string {
 
 func (a *app) brandLogo() *ui.Bitmap {
 	switch a.mode {
+	case modeJPTTVideo:
+		return tvboxLogo
 	case modeHuangguo:
 		return huangguoLogo
 	case modeHongguo:
@@ -515,9 +524,16 @@ func (a *app) tvConfig() tvbox.Config {
 // ensureTV lazily creates the MyTV state, pure-Go TVBox client and local
 // subscription/history store on first entry into MyTV mode.
 func (a *app) ensureTV() *tvApp {
-	if a.tv != nil {
-		return a.tv
+	m := modeTVBox
+	if a.mode == modeJPTTVideo {
+		m = modeJPTTVideo
 	}
+	a.tv = a.ensureTVSource(m)
+	return a.tv
+}
+
+// newMyTV 创建原有 MyTV 客户端和独立订阅存储。
+func (a *app) newMyTV() *tvApp {
 	cfg := a.tvConfig()
 	newSvc := a.newTVService
 	if newSvc == nil {
@@ -525,7 +541,6 @@ func (a *app) ensureTV() *tvApp {
 	}
 	t := newTVApp(cfg, newSvc(cfg), tvbox.NewStore(cfg.ProfileDir))
 	t.initImages(a)
-	a.tv = t
 	return t
 }
 
@@ -550,20 +565,41 @@ func (a *app) tvSuspend() {
 
 // tvClose cleans up MyTV resources on window close.
 func (a *app) tvClose() {
-	a.tvSuspend()
-	if a.tv != nil {
-		if a.tv.compUICancel != nil {
-			a.tv.compUICancel() // the dialog poller, which would outlive this MyTV
+	a.stashTVState()
+	if a.isTVMode() {
+		a.tvSuspend()
+	}
+	for _, t := range a.tvModes {
+		if t == nil {
+			continue
 		}
-		a.tv.releaseExtProxy()
-		if a.tv.store != nil {
-			_ = a.tv.store.Flush()
+		if t.requestCancel != nil {
+			t.requestCancel()
 		}
-		if cs := a.tv.companion(); cs != nil {
-			_ = cs.Close() // reaps the local Java T3 engine
+		if t.player != nil {
+			t.player.releasePlayer()
+			t.player.detailGen++
+		}
+		t.homeGen++
+		t.configGen++
+		t.discGen++
+		t.remoteGen++
+		t.vodList.gen++
+		if t.compUICancel != nil {
+			t.compUICancel()
+		}
+		t.releaseExtProxy()
+		if t.store != nil {
+			_ = t.store.Flush()
+		}
+		if cs := t.companion(); cs != nil {
+			_ = cs.Close()
+		}
+		if t.img != nil {
+			t.img.clear()
 		}
 	}
-	a.tv = nil
+	a.tv, a.tvModes = nil, nil
 }
 
 // switchMode transitions cleanly between MyDouyin, MyHongguo, MyTikTok, MyBili,
@@ -621,7 +657,7 @@ func (a *app) switchMode(next appMode) {
 		a.ytSuspend()
 	case a.mode == modeRenren:
 		a.rrSuspend()
-	case a.mode == modeTVBox:
+	case a.isTVMode():
 		a.tvSuspend()
 	case a.mode == modeJMComic:
 		a.jmSuspend()
@@ -634,7 +670,13 @@ func (a *app) switchMode(next appMode) {
 	leftYouTube := a.mode == modeYouTube && next != modeYouTube
 	// 每个平台保留独立短剧状态，旧请求只更新各自状态。
 	a.stashDramaState()
+	a.stashTVState()
 	a.mode = next
+	if a.isTVMode() {
+		a.tv = a.tvModes[next]
+	} else {
+		a.tv = a.tvModes[modeTVBox]
+	}
 	if a.isDramaMode() {
 		a.hg = a.dramaModes[next]
 	} else {
@@ -664,7 +706,7 @@ func (a *app) switchMode(next appMode) {
 	case modeRenren:
 		a.ensureRR()
 		a.rrEnsureActiveLoaded()
-	case modeTVBox:
+	case modeTVBox, modeJPTTVideo:
 		a.ensureTV()
 		a.tvEnsureActiveLoaded()
 	case modeTikTok:
@@ -805,6 +847,7 @@ func (a *app) brandMenu(c *ui.Context, x float32) {
 		},
 		{mode: modeHuangguo, icon: huangguoLogo, title: "MyHuangguo", subtitle: "黄果短剧 · 原生播放 · 线路切换", hint: onOff(runtime.GOOS == "darwin", "⌘8", "Ctrl+8")},
 		{mode: modeJMComic, icon: logo, title: "MyJMComic", subtitle: "漫画 · 高级搜索 · 阅读收藏", hint: onOff(runtime.GOOS == "darwin", "⌘9", "Ctrl+9")},
+		{mode: modeJPTTVideo, icon: tvboxLogo, title: "JPTTVideo", subtitle: "原生播放 · 搜索收藏 · 线路切换"},
 	}
 
 	ui.Column(c.Key("brand-menu")).Absolute().Top(50).Left(x).Width(272).Padding(6).Gap(4).Radius(14).

@@ -42,7 +42,8 @@ const (
 // tvPlayer is MyTV's active player: a VOD episode on one route, or a live
 // channel on one of its lines. Both share the stage, controls and drawer.
 type tvPlayer struct {
-	live bool
+	restorePaused *bool // 切换页面线路后恢复的暂停状态，首次打开后消费。
+	live          bool
 
 	// VOD
 	site          tvbox.Site
@@ -167,6 +168,9 @@ func (tp *tvPlayer) episode() (tvbox.Episode, bool) {
 // sourceLabel names where the VOD comes from: the site's protocol or the
 // netdisk's kind.
 func (tp *tvPlayer) sourceLabel() string {
+	if tp.site.Key == "jptt" {
+		return tp.site.Name
+	}
 	if tp.remoteLib != nil {
 		return tvJoin(tp.site.Name, tp.remoteLib.Kind.Label())
 	}
@@ -366,7 +370,7 @@ func (tp *tvPlayer) seekMedia(t time.Duration) {
 // --- App-level lifecycle & controls ---
 
 func (a *app) tvPlaying() bool {
-	if a.mode != modeTVBox || a.tv == nil {
+	if !a.isTVMode() || a.tv == nil {
 		return false
 	}
 	top := a.tv.top()
@@ -374,7 +378,7 @@ func (a *app) tvPlaying() bool {
 }
 
 func (a *app) tvLivePlaying() bool {
-	if a.mode != modeTVBox || a.tv == nil {
+	if !a.isTVMode() || a.tv == nil {
 		return false
 	}
 	top := a.tv.top()
@@ -482,7 +486,7 @@ func (a *app) tvCheckpoint(force bool) {
 		})
 	}
 	a.recordItem(hub.Item{
-		Source:   hub.TVBox,
+		Source:   t.hubSource(),
 		ID:       tvHubEncodeID(tp.site.Key, tp.vod.ID),
 		Episode:  tp.epIdx + 1,
 		Title:    tp.title(),
@@ -795,12 +799,13 @@ func (a *app) tvLoadDetail(tp *tvPlayer) {
 	gen := tp.detailGen
 	tp.detailLoading, tp.detailErr = true, ""
 	svc, site, id := t.svc, tp.site, tp.vod.ID
+	base := t.requestContext()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tvRequestTimeout)
+		ctx, cancel := context.WithTimeout(base, tvRequestTimeout)
 		d, err := svc.Detail(ctx, site, id)
 		cancel()
 		a.post(func() {
-			if a.tv != t || t.player != tp || tp.detailGen != gen {
+			if !a.ownsTV(t) || t.player != tp || tp.detailGen != gen {
 				return
 			}
 			tp.detailLoading = false
@@ -823,7 +828,12 @@ func (a *app) tvLoadDetail(tp *tvPlayer) {
 			if epIdx < 0 || epIdx >= len(d.Routes[routeIdx].Episodes) {
 				epIdx, resume = 0, 0
 			}
-			a.tvPlayEpisode(routeIdx, epIdx, resume)
+			if a.activeTV(t) {
+				a.tvPlayEpisode(routeIdx, epIdx, resume)
+			} else {
+				tp.routeIdx, tp.epIdx = routeIdx, epIdx
+				tp.resume = resume
+			}
 		})
 	}()
 }
@@ -907,7 +917,7 @@ func (a *app) tvResolve(tp *tvPlayer) {
 	if tp.cancel != nil {
 		tp.cancel()
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.requestContext())
 	tp.cancel = cancel
 	tp.loadGen++
 	gen := tp.loadGen
@@ -980,7 +990,7 @@ func (a *app) tvResolve(tp *tvPlayer) {
 // hands a VOD episode to the external one when 默认使用外部播放器打开 is on.
 func (a *app) tvOpenStream(tp *tvPlayer, resume time.Duration) {
 	t := a.tv
-	if t == nil || t.svc == nil {
+	if t == nil || t.svc == nil || !a.activeTV(t) || t.player != tp {
 		return
 	}
 	url := tp.streamURL()
@@ -994,7 +1004,7 @@ func (a *app) tvOpenStream(tp *tvPlayer, resume time.Duration) {
 		return
 	}
 	tp.releasePlayer()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.requestContext())
 	tp.cancel = cancel
 	gen := tp.loadGen
 	tp.loading, tp.errMsg = true, ""
@@ -1064,8 +1074,17 @@ func (a *app) tvFinishStream(tp *tvPlayer, gen int, ctx context.Context, cancel 
 		}
 		return
 	}
-	tp.paused = false
-	tp.playMedia(a.loudness(), a.muted)
+	if tp.restorePaused != nil {
+		tp.paused = *tp.restorePaused
+		tp.restorePaused = nil
+	} else {
+		tp.paused = false
+	}
+	if tp.paused {
+		tp.pauseMedia()
+	} else {
+		tp.playMedia(a.loudness(), a.muted)
+	}
 }
 
 // tvApplyStart settles where a freshly opened VOD stream starts once dur is
@@ -1775,6 +1794,9 @@ func (a *app) tvStageTop(c *ui.Context, tp *tvPlayer, alpha float32, active bool
 	// past its rows; the title row moves the window itself (#31).
 	col := ui.Column(c.Key("tv-stage-top")).Absolute().Top(0).Left(0).Right(0).Padding(12, padR, 12, padL).Gap(8).ZIndex(12).PassThrough()
 	col.Children(func() {
+		if showTitle && a.mode == modeJPTTVideo {
+			ui.Row(c.Key("jptt-theater-route-row")).Gap(6).AlignItems(ui.Center).Children(func() { a.jpttRouteSelector(c, "jptt-theater-route") })
+		}
 		if showTitle {
 			row := ui.Row(c.Key("tv-stage-title")).Gap(10).AlignItems(ui.Center).Opacity(alpha)
 			if !active {
@@ -2388,7 +2410,7 @@ func (a *app) tvCastMenu(c *ui.Context, tp *tvPlayer) {
 		case len(devs) == 0:
 			ui.Text(c, "没有发现可投屏的设备，确认电视和电脑在同一局域网").FontSize(12).TextColor(vid.faint).MaxLines(3).Padding(6, 8)
 		}
-		if srv := a.comp.srv; srv != nil && srv.Online() > 0 && choice(c.Key("tv-handoff"), "发送到客厅 MyDouyin TV", false).Clicked() {
+		if srv := a.comp.srv; t.hubSource() == hub.TVBox && srv != nil && srv.Online() > 0 && choice(c.Key("tv-handoff"), "发送到客厅 MyDouyin TV", false).Clicked() {
 			tp.castOpen = false
 			a.tvSendToLivingRoom(tp, srv.Handoff)
 		}

@@ -124,6 +124,7 @@ type tvSubBoxes struct{ name, url ui.Handle }
 
 // tvSearchState is one aggregated search, filled site by site as answers come.
 type tvSearchState struct {
+	paged      *tvVodList // 单站JPTT搜索的真实分页列表及错误状态。
 	query      string
 	hits       []tvbox.SearchHit // sites with items, in arrival order
 	remoteHits []tvbox.SearchHit // OpenList / WebDAV libraries with matching files
@@ -177,10 +178,13 @@ type tvOpenReq struct {
 // tvApp holds lazily initialized MyTV state: subscription, sites, browsing,
 // search, live channels, dialogs and the active player.
 type tvApp struct {
-	cfg   tvbox.Config
-	svc   tvbox.Service
-	store *tvbox.Store
-	img   *images
+	source        hub.Source         // 所属影视来源，零值延续 MyTV 语义。
+	requestCtx    context.Context    // 当前页面线路的请求生命周期。
+	requestCancel context.CancelFunc // 切线或关闭时取消旧页面及媒体请求。
+	cfg           tvbox.Config
+	svc           tvbox.Service
+	store         *tvbox.Store
+	img           *images
 
 	root  tvRootKind
 	stack []*tvPage
@@ -369,6 +373,7 @@ func newTVApp(cfg tvbox.Config, svc tvbox.Service, store *tvbox.Store) *tvApp {
 		vodList:     newTVVodList(),
 		castBackend: tvCastDefault,
 	}
+	t.requestCtx, t.requestCancel = context.WithCancel(context.Background())
 	if store != nil {
 		t.state = store.LoadState()
 	}
@@ -431,14 +436,18 @@ func (t *tvApp) initImages(a *app) {
 	if t == nil || t.svc == nil {
 		return
 	}
-	svc := t.svc
+	svc, base := t.svc, t.requestContext()
 	im := newImages(func(u string) ([]byte, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(base, 15*time.Second)
 		defer cancel()
 		return svc.FetchImage(ctx, u, nil)
 	}, a.post)
 	if a.cacheDir != "" {
-		im.cacheDir = filepath.Join(a.cacheDir, "tv-covers")
+		dir := "tv-covers"
+		if t.hubSource() == hub.JPTTVideo {
+			dir = "jpttvideo-covers"
+		}
+		im.cacheDir = filepath.Join(a.cacheDir, dir)
 	}
 	im.releasePixels = a.win != nil
 	t.img = im
@@ -529,7 +538,7 @@ func (t *tvApp) saveState() {
 }
 
 func (a *app) tvModalOpen() bool {
-	if a.mode != modeTVBox || a.tv == nil {
+	if !a.isTVMode() || a.tv == nil {
 		return false
 	}
 	return a.tv.subDialogOpen || a.tv.siteMenuOpen || a.tv.remoteDialogOpen
@@ -559,7 +568,7 @@ func (a *app) tvEscape() {
 // tvEnsureActiveLoaded loads whatever the visible MyTV surface still lacks:
 // the subscription's config, the site's home, a category page or live groups.
 func (a *app) tvEnsureActiveLoaded() {
-	if a.mode != modeTVBox {
+	if !a.isTVMode() {
 		return
 	}
 	t := a.ensureTV()
@@ -571,7 +580,7 @@ func (a *app) tvEnsureActiveLoaded() {
 		go func() {
 			ps := tvbox.DetectExternalPlayers(t.state.CustomPlayerPath)
 			a.post(func() {
-				if a.tv == t && len(t.extPlayers) == 0 {
+				if a.ownsTV(t) && len(t.extPlayers) == 0 {
 					t.extPlayers = ps
 				}
 			})
@@ -582,9 +591,14 @@ func (a *app) tvEnsureActiveLoaded() {
 			a.tvActivateSub(sub)
 		}
 	}
+	if t.loaded != nil && a.tvResumePending(t) {
+		return
+	}
 	if top := t.top(); top != nil {
 		if top.kind != tvPageSearch {
 			a.tvEnsurePlayerResumed()
+		} else if s := top.search; s != nil && s.paged != nil && !s.paged.loaded && !s.paged.loading && s.paged.err == "" {
+			a.jpttLoadSearch(t, s, false)
 		}
 		return
 	}
@@ -689,7 +703,11 @@ func (a *app) tvOpenSubDialog() {
 // active subscription: an address that does not work leaves the list and the
 // subscription in use as they were, its error under the field to fix.
 func (a *app) tvAddSubscription(name, rawURL string) {
-	t := a.ensureTV()
+	a.tvAddOwnedSubscription(a.ensureTV(), name, rawURL)
+}
+
+// tvAddOwnedSubscription 将订阅保存与后继配置绑定到原来发起的来源。
+func (a *app) tvAddOwnedSubscription(t *tvApp, name, rawURL string) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
 		t.subErr = "请填写订阅地址"
@@ -709,7 +727,7 @@ func (a *app) tvAddSubscription(name, rawURL string) {
 			err = tvbox.ErrEmptySubscription
 		}
 		a.post(func() {
-			if a.tv != t {
+			if !a.ownsTV(t) {
 				return
 			}
 			t.subSubmitting = false
@@ -718,7 +736,7 @@ func (a *app) tvAddSubscription(name, rawURL string) {
 				if errors.Is(err, fs.ErrNotExist) && !strings.Contains(rawURL, "://") {
 					t.subErr = "这不是订阅地址：订阅地址一般以 http:// 或 https:// 开头"
 				}
-				if !t.subDialogOpen { // added from 发现's banner, with no field to show it under
+				if a.activeTV(t) && !t.subDialogOpen { // added from 发现's banner, with no field to show it under
 					a.toast = "添加片源失败：" + t.subErr
 				}
 				return
@@ -733,8 +751,8 @@ func (a *app) tvAddSubscription(name, rawURL string) {
 			if t.root == tvRootDiscover {
 				t.root = tvRootVod
 			}
-			a.tvSetActiveSub(sub)
-			a.tvApplyConfig(cfg, true)
+			a.tvSetOwnedActiveSub(t, sub)
+			a.tvApplyOwnedConfig(t, cfg, true)
 		})
 	}()
 }
@@ -779,7 +797,7 @@ func (a *app) tvAddSubscriptionOrText(name, rawInput string) {
 			file, err = tvWriteInlineConfig(dir, raw, cfg)
 		}
 		a.post(func() {
-			if a.tv != t {
+			if !a.ownsTV(t) {
 				return
 			}
 			t.subSubmitting = false
@@ -791,7 +809,7 @@ func (a *app) tvAddSubscriptionOrText(name, rawInput string) {
 			if len(cfg.Sites) == 0 && len(cfg.Lives) > 0 {
 				defName = "粘贴的直播源"
 			}
-			a.tvAddSubscription(tvFirst(name, defName), file)
+			a.tvAddOwnedSubscription(t, tvFirst(name, defName), file)
 		})
 	}()
 }
@@ -850,9 +868,17 @@ func (a *app) tvRemoveSubscription(id string) {
 }
 
 // tvResetConfig drops everything loaded from the active subscription.
-func (a *app) tvResetConfig() {
-	t := a.tv
-	a.tvStopPlayer()
+func (a *app) tvResetConfig() { a.tvResetOwnedConfig(a.tv) }
+
+// tvResetOwnedConfig 清理所属订阅的浏览状态，不触碰其他来源的播放器。
+func (a *app) tvResetOwnedConfig(t *tvApp) {
+	if a.activeTV(t) {
+		a.tvStopPlayer()
+	} else if t.player != nil {
+		t.player.releasePlayer()
+		t.player.detailGen++
+		t.player = nil
+	}
 	t.stack = nil
 	t.configGen++
 	t.loaded = nil
@@ -895,10 +921,12 @@ func (a *app) tvActivateSub(sub tvbox.Subscription) {
 
 // tvSetActiveSub makes sub the active subscription, dropping what another
 // one loaded.
-func (a *app) tvSetActiveSub(sub tvbox.Subscription) {
-	t := a.ensureTV()
+func (a *app) tvSetActiveSub(sub tvbox.Subscription) { a.tvSetOwnedActiveSub(a.ensureTV(), sub) }
+
+// tvSetOwnedActiveSub 选择订阅时保留状态所属来源。
+func (a *app) tvSetOwnedActiveSub(t *tvApp, sub tvbox.Subscription) {
 	if sub.ID != t.activeSubID || sub.URL != t.activeSub.URL {
-		a.tvResetConfig()
+		a.tvResetOwnedConfig(t)
 	}
 	t.activeSub, t.activeSubID = sub, sub.ID
 	if t.state.ActiveSubID != sub.ID {
@@ -943,7 +971,7 @@ func (a *app) tvLoadConfig() {
 		cfg, err := svc.LoadConfig(ctx, subURL, depot)
 		cancel()
 		a.post(func() {
-			if a.tv != t || t.configGen != gen {
+			if !a.ownsTV(t) || t.configGen != gen {
 				return
 			}
 			t.configLoading = false
@@ -955,7 +983,7 @@ func (a *app) tvLoadConfig() {
 				t.subErr = t.configErr
 				return
 			}
-			a.tvApplyConfig(cfg, false)
+			a.tvApplyOwnedConfig(t, cfg, false)
 		})
 	}()
 }
@@ -965,11 +993,17 @@ func (a *app) tvLoadConfig() {
 // (a search, a history entry). added is a subscription just added, which
 // closes the dialog and opens 直播 when it has nothing else.
 func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
-	t := a.tv
+	a.tvApplyOwnedConfig(a.tv, cfg, added)
+}
+
+// tvApplyOwnedConfig 只更新配置所属状态，前台行为要求该来源活动。
+func (a *app) tvApplyOwnedConfig(t *tvApp, cfg *tvbox.LoadedConfig, added bool) {
 	t.configGen++
 	t.configLoading, t.configErr = false, ""
 	t.loaded = cfg
-	a.tvSyncSavedPanCookies()
+	if a.activeTV(t) {
+		a.tvSyncSavedPanCookies()
+	}
 	if added && len(cfg.Depots) <= 1 {
 		t.subDialogOpen = false
 	}
@@ -991,20 +1025,34 @@ func (a *app) tvApplyConfig(cfg *tvbox.LoadedConfig, added bool) {
 		}
 	}
 	t.activeSiteKey = key
+	if !a.activeTV(t) {
+		return
+	}
+	if a.tvResumePending(t) {
+		return
+	}
+	a.tvEnsureActiveLoaded()
+}
+
+// tvResumePending 在所属来源回到前台后继续待搜索或待播放操作。
+func (a *app) tvResumePending(t *tvApp) bool {
+	if !a.activeTV(t) || t.loaded == nil {
+		return false
+	}
 	if q := t.pendingSearch; q != "" {
 		t.pendingSearch = ""
 		a.tvSearch(q)
-		return
+		return true
 	}
 	if req := t.pendingOpen; req != nil {
 		t.pendingOpen = nil
 		if _, ok := t.site(req.siteKey); ok {
 			a.tvOpenVodAt(req.siteKey, req.vod, req.epIdx, req.route, req.progress)
-			return
+			return true
 		}
 		a.toast = "订阅中找不到这部影片的站点"
 	}
-	a.tvEnsureActiveLoaded()
+	return false
 }
 
 // tvSelectSite switches 片库 to another site of the subscription.
@@ -1031,8 +1079,11 @@ func (a *app) tvSelectSite(key string) {
 
 // --- 片库: home, categories & filters ---
 
-func (a *app) tvLoadHome() {
-	t := a.tv
+// tvLoadHome 为活动影视来源加载首页。
+func (a *app) tvLoadHome() { a.tvLoadOwnedHome(a.tv) }
+
+// tvLoadOwnedHome 保持首页及后继分类属于捕获的来源。
+func (a *app) tvLoadOwnedHome(t *tvApp) {
 	if t == nil || t.svc == nil {
 		return
 	}
@@ -1043,13 +1094,13 @@ func (a *app) tvLoadHome() {
 	t.homeGen++
 	gen := t.homeGen
 	t.homeLoading, t.homeErr = true, ""
-	svc := t.svc
+	svc, base := t.svc, t.requestContext()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tvRequestTimeout)
+		ctx, cancel := context.WithTimeout(base, tvRequestTimeout)
 		res, err := svc.Home(ctx, site)
 		cancel()
 		a.post(func() {
-			if a.tv != t || t.homeGen != gen {
+			if !a.ownsTV(t) || t.homeGen != gen {
 				return
 			}
 			t.homeLoading = false
@@ -1070,7 +1121,7 @@ func (a *app) tvLoadHome() {
 				t.catID = t.categories[0].ID
 			}
 			if t.catID != "" {
-				a.tvLoadCategory(true)
+				a.tvLoadOwnedCategory(t, true)
 			}
 		})
 	}()
@@ -1140,8 +1191,11 @@ func (a *app) tvFolderUp(n int) {
 	a.tvLoadCategory(true)
 }
 
-func (a *app) tvLoadCategory(reset bool) {
-	t := a.tv
+// tvLoadCategory 为活动影视来源加载分类。
+func (a *app) tvLoadCategory(reset bool) { a.tvLoadOwnedCategory(a.tv, reset) }
+
+// tvLoadOwnedCategory 将分页响应绑定到自己的来源和代次。
+func (a *app) tvLoadOwnedCategory(t *tvApp, reset bool) {
 	if t == nil || t.svc == nil || t.listTID() == "" {
 		return
 	}
@@ -1158,15 +1212,16 @@ func (a *app) tvLoadCategory(reset bool) {
 	}
 	l.loading, l.err = true, ""
 	gen, page, tid, filters, svc := l.gen, l.page, t.listTID(), t.tvFilterQuery(), t.svc
+	base := t.requestContext()
 	if len(t.folders) > 0 {
 		filters = nil // a folder is not the category its filters belong to
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), tvRequestTimeout)
+		ctx, cancel := context.WithTimeout(base, tvRequestTimeout)
 		res, err := svc.Category(ctx, site, tid, page, filters)
 		cancel()
 		a.post(func() {
-			if a.tv != t || l.gen != gen {
+			if !a.ownsTV(t) || l.gen != gen {
 				return
 			}
 			l.loading = false
@@ -1210,7 +1265,7 @@ func (a *app) tvSearch(q string) {
 	}
 	a.query = q
 	if a.hub != nil {
-		a.hub.RecordSearch(q, hub.TVBox)
+		a.hub.RecordSearch(q, t.hubSource())
 	}
 	if t.store != nil {
 		if st, err := t.store.AddSearchHistory(q); err == nil {
@@ -1234,6 +1289,11 @@ func (a *app) tvSearch(q string) {
 	}
 	s := &tvSearchState{query: q, mergedMode: true}
 	p.search = s
+	if t.hubSource() == hub.JPTTVideo {
+		s.paged, s.total = newTVVodList(), 1
+		a.jpttLoadSearch(t, s, false)
+		return
+	}
 	gen := s.gen
 	sites := t.searchSites(tvSearchMaxSites)
 	var libs []tvbox.RemoteLibrary
@@ -1257,7 +1317,7 @@ func (a *app) tvSearch(q string) {
 				defer wg.Done()
 				svc.SearchSites(ctx, sites, q, func(h tvbox.SearchHit) {
 					a.post(func() {
-						if a.tv != t || s.gen != gen {
+						if !a.ownsTV(t) || s.gen != gen {
 							return
 						}
 						s.done++
@@ -1277,7 +1337,7 @@ func (a *app) tvSearch(q string) {
 				entries, err := cine.SearchRemote(ctx, lib, q)
 				h := tvRemoteHit(lib, entries, err)
 				a.post(func() {
-					if a.tv == t && s.gen == gen {
+					if a.ownsTV(t) && s.gen == gen {
 						s.done++
 						if len(h.Items) > 0 {
 							s.remoteHits = append(s.remoteHits, h)
@@ -1288,7 +1348,7 @@ func (a *app) tvSearch(q string) {
 		}
 		wg.Wait()
 		a.post(func() {
-			if a.tv == t && s.gen == gen {
+			if a.ownsTV(t) && s.gen == gen {
 				s.running = false
 				s.done = s.total
 			}
@@ -1357,7 +1417,7 @@ func (a *app) tvLoadDiscover(reset bool) {
 			items, err = cine.SearchDiscover(ctx, mood, key)
 		}
 		a.post(func() {
-			if a.tv != t || t.discGen != gen {
+			if !a.ownsTV(t) || t.discGen != gen {
 				return
 			}
 			t.discLoading = false
@@ -1509,7 +1569,7 @@ func (a *app) tvSearchRemote(q string) {
 }
 
 func (a *app) tvFinishRemote(t *tvApp, gen int, entries []tvbox.RemoteEntry, err error) {
-	if a.tv != t || t.remoteGen != gen {
+	if !a.ownsTV(t) || t.remoteGen != gen {
 		return
 	}
 	t.remoteLoading = false
@@ -1695,14 +1755,14 @@ func (a *app) tvProbeSites() {
 		ctx, cancel := context.WithTimeout(context.Background(), tvProbeTimeout)
 		cine.ProbeSites(ctx, sites, func(p tvbox.SiteProbe) {
 			a.post(func() {
-				if a.tv == t && t.probeGen == gen {
+				if a.ownsTV(t) && t.probeGen == gen {
 					t.probes[p.SiteKey] = p
 				}
 			})
 		})
 		cancel()
 		a.post(func() {
-			if a.tv == t && t.probeGen == gen {
+			if a.ownsTV(t) && t.probeGen == gen {
 				t.probing = false
 				for _, s := range sites {
 					if _, ok := t.probes[s.Key]; !ok {
@@ -1786,7 +1846,7 @@ func (a *app) tvTestTMDBKey(raw string) {
 		msg, err := extra.TestTMDBKey(ctx, key)
 		cancel()
 		a.post(func() {
-			if a.tv != t || t.tmdbTestGen != gen {
+			if !a.ownsTV(t) || t.tmdbTestGen != gen {
 				return
 			}
 			t.tmdbTesting = false
@@ -1819,6 +1879,13 @@ func (a *app) tvCompanionDone(t *tvApp, st tvbox.CompanionStatus, ok bool, msg s
 	t.compOK, t.compMsg = ok, msg
 	a.toast = msg
 	if ok && reload && compReady(st) {
+		if !a.activeTV(t) {
+			t.configGen++
+			t.configLoading = false
+			t.loaded = nil
+			t.resetSite()
+			return
+		}
 		t.resetSite()
 		if top := t.top(); top != nil && top.kind == tvPageSearch && top.search != nil && top.search.query != "" {
 			t.pendingSearch = top.search.query
@@ -1859,7 +1926,7 @@ func (a *app) tvCompanionRun(run func(cs tvbox.CompanionService) (tvbox.Companio
 	go func() {
 		st, err := run(cs)
 		a.post(func() {
-			if a.tv != t {
+			if !a.ownsTV(t) {
 				return
 			}
 			t.compBusy = false
@@ -2310,7 +2377,7 @@ func (a *app) tvInstallCompanion(source string) {
 			if s := tvInstallProgress(verb, done, total); s != last {
 				last = s
 				a.post(func() {
-					if a.tv == t && t.compInstallBusy {
+					if a.ownsTV(t) && t.compInstallBusy {
 						t.compInstallProg = s
 					}
 				})
@@ -2319,7 +2386,7 @@ func (a *app) tvInstallCompanion(source string) {
 		var restartErr error
 		if err == nil && wasInstalled && compReady(st) {
 			a.post(func() {
-				if a.tv == t && t.compInstallBusy {
+				if a.ownsTV(t) && t.compInstallBusy {
 					t.compInstallProg = "正在重启引擎…"
 				}
 			})
@@ -2333,7 +2400,7 @@ func (a *app) tvInstallCompanion(source string) {
 			scancel()
 		}
 		a.post(func() {
-			if a.tv != t {
+			if !a.ownsTV(t) {
 				return
 			}
 			t.compInstallBusy, t.compInstallProg = false, ""
@@ -2385,7 +2452,7 @@ func (a *app) tvLoadLive(idx int) {
 		groups, err := svc.LoadLive(ctx, src)
 		cancel()
 		a.post(func() {
-			if a.tv != t || t.liveGen != gen {
+			if !a.ownsTV(t) || t.liveGen != gen {
 				return
 			}
 			t.liveLoading = false
@@ -2572,16 +2639,22 @@ func tvHubDecodeID(id string) (siteKey, vodID string, ok bool) {
 // subscription's first searchable sites. The hub calls it off the main
 // goroutine, so it holds a snapshot of the sites taken when it was made.
 type tvHubProvider struct {
-	store *tvbox.Store
-	svc   tvbox.Service
-	sites []tvbox.Site
+	source hub.Source // 当前快照所属来源。
+	store  *tvbox.Store
+	svc    tvbox.Service
+	sites  []tvbox.Site
 }
 
 func newTVHubProvider(t *tvApp) tvHubProvider {
-	return tvHubProvider{store: t.store, svc: t.svc, sites: t.searchSites(tvHubSearchSites)}
+	return tvHubProvider{source: t.hubSource(), store: t.store, svc: t.svc, sites: t.searchSites(tvHubSearchSites)}
 }
 
-func (p tvHubProvider) Source() hub.Source { return hub.TVBox }
+func (p tvHubProvider) Source() hub.Source {
+	if p.source == hub.JPTTVideo {
+		return hub.JPTTVideo
+	}
+	return hub.TVBox
+}
 
 func (p tvHubProvider) Recent(context.Context) ([]hub.Item, error) {
 	if p.store == nil {
@@ -2594,7 +2667,7 @@ func (p tvHubProvider) Recent(context.Context) ([]hub.Item, error) {
 			continue
 		}
 		out = append(out, hub.Item{
-			Source:    hub.TVBox,
+			Source:    p.Source(),
 			ID:        tvHubEncodeID(h.SiteKey, h.VodID),
 			Episode:   h.EpisodeIdx + 1,
 			Title:     h.Title,
@@ -2614,12 +2687,15 @@ func (p tvHubProvider) Search(ctx context.Context, q string) ([]hub.Item, error)
 	}
 	var out []hub.Item
 	for _, h := range p.svc.SearchSites(ctx, p.sites, q, nil) {
+		if p.Source() == hub.JPTTVideo && h.Err != "" {
+			return nil, errors.New(h.Err)
+		}
 		for _, v := range h.Items {
 			if v.ID == "" {
 				continue
 			}
 			out = append(out, hub.Item{
-				Source: hub.TVBox,
+				Source: p.Source(),
 				ID:     tvHubEncodeID(tvFirst(v.SiteKey, h.SiteKey), v.ID),
 				Title:  v.Title,
 				Author: tvJoin(tvFirst(v.SiteName, h.SiteName), v.Year, v.Remarks),

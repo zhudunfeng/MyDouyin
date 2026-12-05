@@ -3,11 +3,13 @@ package app
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"douyin/internal/hub"
 	"douyin/internal/tvbox"
 )
 
@@ -49,6 +51,13 @@ func (a *app) tvView(c *ui.Context) {
 				}
 				if t.root.needsConfig() {
 					if t.loaded == nil {
+						if t.hubSource() == hub.JPTTVideo {
+							a.tvEmpty(c, "JPTTVideo 配置失败", t.configErr)
+							if ui.Button(c.Key("jptt-config-repair"), "修复线路设置").Clicked() {
+								a.openSettings(settingsJPTT)
+							}
+							return
+						}
 						a.tvConfigState(c, t)
 						return
 					}
@@ -255,6 +264,16 @@ func (a *app) tvDock(c *ui.Context, t *tvApp, winH float32) {
 		{"live", iconLive, "直播", tvRootLive},
 		{"mine", iconUser, "我的", tvRootMine},
 	}
+	if t.hubSource() == hub.JPTTVideo {
+		items = slices.DeleteFunc(items, func(it struct {
+			key   string
+			icon  *ui.SVG
+			label string
+			root  tvRootKind
+		}) bool {
+			return it.root != tvRootVod && it.root != tvRootMine
+		})
+	}
 	const dockItemH = float32(42)
 	estH := float32(16) + float32(len(items)+2)*(dockItemH+5) + 18
 	dock := ui.Column(c.Key("tv-dock")).Absolute().Left(dockLeft).Top(max(66, (winH-estH)/2)).
@@ -275,9 +294,11 @@ func (a *app) tvDock(c *ui.Context, t *tvApp, winH float32) {
 				a.tvSelectRoot(it.root)
 			}
 		}
-		ui.Box(c.Key("tv-div-subs")).Height(1).Margin(2, 10).Background(pal.hairline)
-		if dockRow(c, "tv-dock:subs", iconLayers, "片源", t.subDialogOpen, pal.accent, labelAlpha) {
-			a.tvOpenSubDialog()
+		if t.hubSource() == hub.TVBox {
+			ui.Box(c.Key("tv-div-subs")).Height(1).Margin(2, 10).Background(pal.hairline)
+			if dockRow(c, "tv-dock:subs", iconLayers, "片源", t.subDialogOpen, pal.accent, labelAlpha) {
+				a.tvOpenSubDialog()
+			}
 		}
 	})
 }
@@ -292,10 +313,15 @@ func (a *app) tvTopBar(c *ui.Context, t *tvApp) {
 				if top.title != "" {
 					ui.Text(c, top.title).FontSize(15).FontWeight(600).TextColor(pal.text).SingleLine().Shrink(1).MinWidth(0).MaxWidth(240)
 				}
+				a.jpttRouteSelector(c, "jptt-player-route")
 				return
 			}
 			a.brandSwitcher(c)
-			a.tvSitePill(c, t)
+			if t.hubSource() == hub.JPTTVideo {
+				a.jpttRouteSelector(c, "jptt-browse-route")
+			} else {
+				a.tvSitePill(c, t)
+			}
 		})
 
 		left, fieldW := a.searchField(c)
@@ -308,7 +334,7 @@ func (a *app) tvTopBar(c *ui.Context, t *tvApp) {
 		t.searchFieldEl = field
 		field.Children(func() {
 			in := ui.TextInputBase(c.Key("tv-search"), &a.query).Bind(&t.searchBox).Grow(1).MinWidth(0).
-				Placeholder("搜索全站影视…").FontSize(13.5).Label("搜索影视")
+				Placeholder(onOff(t.hubSource() == hub.JPTTVideo, "搜索 JPTTVideo…", "搜索全站影视…")).FontSize(13.5).Label("搜索影视")
 			if in.Submitted() {
 				a.tvSearch(a.query)
 			}
@@ -421,7 +447,7 @@ func tvProtoBadge(c *ui.Context, label string) {
 // tvSiteMenu is the site switcher popover, with the multi-repo depot picker.
 func (a *app) tvSiteMenu(c *ui.Context) {
 	t := a.tv
-	if a.mode != modeTVBox || t == nil || !t.siteMenuOpen || t.loaded == nil {
+	if !a.isTVMode() || t == nil || !t.siteMenuOpen || t.loaded == nil || t.hubSource() != hub.TVBox {
 		return
 	}
 	ui.Box(c.Key("tv-site-backdrop")).Absolute().Top(0).Left(0).Right(0).Bottom(0).ZIndex(70).
@@ -885,6 +911,10 @@ func (a *app) tvVodCardBody(c *ui.Context, t *tvApp, v tvbox.Vod, siteBadge bool
 // --- 聚合搜索 ---
 
 func (a *app) tvSearchView(c *ui.Context, t *tvApp, s *tvSearchState) {
+	if s.paged != nil {
+		a.tvVodGrid(c, t, "jptt-search", s.paged, &s.paged.list, "没有找到相关影片", func() { a.jpttLoadSearch(t, s, false) }, func() { a.jpttLoadSearch(t, s, len(s.paged.items) == 0) })
+		return
+	}
 	winW, _ := c.Size()
 	inset := rrPageInset(winW)
 	hits := s.allHits()
@@ -1495,6 +1525,16 @@ const tvTMDBKeyURL = "https://www.themoviedb.org/settings/api"
 // use: the sources, playback, 发现's TMDB key, and the Android engine only
 // type 3 sites need.
 func (a *app) tvSettings(c *ui.Context, group func(string, func()), row func(string, string, func())) {
+	if a.mode != modeTVBox {
+		group("MyTV", func() {
+			row("影视设置", "进入 MyTV 管理订阅与播放设置", func() {
+				if ui.Button(c.Key("tv-settings-enter"), "进入 MyTV").Clicked() {
+					a.switchMode(modeTVBox)
+				}
+			})
+		})
+		return
+	}
 	t := a.ensureTV()
 	group("", func() {
 		row("片源", fmt.Sprintf("已添加 %d 个订阅 · %d 个网盘", len(t.state.Subscriptions), len(t.state.Libraries)), func() {
@@ -1861,11 +1901,11 @@ func (a *app) tvMineView(c *ui.Context, t *tvApp) {
 		}
 		a.tvShelfHead(c, "设置", 0, nil)
 		ui.Row(c.Key("tv-mine-settings")).Gap(8).Children(func() {
-			if a.rrPill(c, "tv-mine-subs", "管理片源", false) {
+			if t.hubSource() == hub.TVBox && a.rrPill(c, "tv-mine-subs", "管理片源", false) {
 				a.tvOpenSubDialog()
 			}
 			if a.rrPill(c, "tv-mine-prefs", "播放与高级设置", false) {
-				a.openSettings(settingsTV)
+				a.openSettings(onOff(t.hubSource() == hub.JPTTVideo, settingsJPTT, settingsTV))
 			}
 		})
 	})

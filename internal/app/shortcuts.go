@@ -595,7 +595,7 @@ func (a *app) seekBy() func(d time.Duration) {
 		if a.rrPlaying() && a.rr.player != nil {
 			return func(d time.Duration) { a.rrSeekRelative(d) }
 		}
-	case modeTVBox:
+	case modeTVBox, modeJPTTVideo:
 		if a.tvPlaying() && a.tv.player != nil {
 			return func(d time.Duration) { a.tvSeekRelative(d) }
 		}

@@ -62,6 +62,8 @@ func (a *app) currentHubSource() hub.Source {
 		return hub.Renren
 	case modeTVBox:
 		return hub.TVBox
+	case modeJPTTVideo:
+		return hub.JPTTVideo
 	}
 	return hub.Douyin
 }
@@ -238,7 +240,7 @@ func (a *app) hubCheckpointActive() {
 		if a.rr != nil && a.rr.player != nil && !a.rr.player.paused {
 			a.rrCheckpoint(true)
 		}
-	case modeTVBox:
+	case modeTVBox, modeJPTTVideo:
 		if a.tv != nil && a.tv.player != nil && !a.tv.player.paused {
 			a.tvCheckpoint(true)
 		}
@@ -407,9 +409,9 @@ func (a *app) hubImages(src hub.Source) *images {
 		if a.rr != nil {
 			return a.rr.img
 		}
-	case hub.TVBox:
-		if a.tv != nil {
-			return a.tv.img
+	case hub.TVBox, hub.JPTTVideo:
+		if t := a.tvForSource(src); t != nil {
+			return t.img
 		}
 	}
 	return a.img
@@ -477,8 +479,8 @@ func (a *app) hubOpenItem(it hub.Item) {
 			epSID = strconv.FormatInt(it.Ref, 10)
 		}
 		a.rrOpenDramaAt(rr.Drama{ID: it.ID, Title: it.Title, CoverURL: it.Cover}, epSID, it.Episode, it.Progress)
-	case hub.TVBox:
-		a.switchMode(modeTVBox)
+	case hub.TVBox, hub.JPTTVideo:
+		a.switchMode(onOff(it.Source == hub.JPTTVideo, modeJPTTVideo, modeTVBox))
 		a.tvHubOpen(it)
 	default:
 		a.switchMode(modeDouyin)
@@ -510,8 +512,8 @@ func (a *app) hubOpenNative(src hub.Source, q string) {
 	case hub.Renren:
 		a.switchMode(modeRenren)
 		a.rrSearch(q)
-	case hub.TVBox:
-		a.switchMode(modeTVBox)
+	case hub.TVBox, hub.JPTTVideo:
+		a.switchMode(onOff(src == hub.JPTTVideo, modeJPTTVideo, modeTVBox))
 		a.tvSearch(q)
 	default:
 		a.switchMode(modeDouyin)
@@ -902,7 +904,7 @@ const (
 )
 
 func hubPortrait(src hub.Source) bool {
-	return src == hub.Douyin || src == hub.TikTok || src == hub.Hongguo || src == hub.Huangguo || src == hub.Renren || src == hub.TVBox
+	return src == hub.Douyin || src == hub.TikTok || src == hub.Hongguo || src == hub.Huangguo || src == hub.Renren || src == hub.TVBox || src == hub.JPTTVideo
 }
 
 func hubSourceColor(src hub.Source) ui.Color {
@@ -919,7 +921,7 @@ func hubSourceColor(src hub.Source) ui.Color {
 		return youtubeAccent
 	case hub.Renren:
 		return renrenAccent
-	case hub.TVBox:
+	case hub.TVBox, hub.JPTTVideo:
 		return tvboxAccent
 	}
 	return douyinAccent

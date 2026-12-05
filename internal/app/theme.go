@@ -125,13 +125,13 @@ var (
 )
 
 var (
-	douyinAccent  = ui.Hex("#fe2c55")
-	hongguoAccent = ui.Hex("#ff4d3d")
+	douyinAccent   = ui.Hex("#fe2c55")
+	hongguoAccent  = ui.Hex("#ff4d3d")
 	huangguoAccent = ui.Hex("#E7AA20") // 黄果模式强调色。
-	biliAccent    = ui.Hex("#fb7299")
-	youtubeAccent = ui.Hex("#ff0033")
-	renrenAccent  = ui.Hex("#0a84ff")
-	tvboxAccent   = ui.Hex("#7c5cff")
+	biliAccent     = ui.Hex("#fb7299")
+	youtubeAccent  = ui.Hex("#ff0033")
+	renrenAccent   = ui.Hex("#0a84ff")
+	tvboxAccent    = ui.Hex("#7c5cff")
 )
 
 // paletteFor returns the window palette for the given appearance and app mode
@@ -151,7 +151,7 @@ func paletteFor(dark bool, mode appMode) palette {
 		p.accent = youtubeAccent
 	case modeRenren:
 		p.accent = renrenAccent
-	case modeTVBox:
+	case modeTVBox, modeJPTTVideo:
 		p.accent = tvboxAccent
 	default:
 		p.accent = douyinAccent

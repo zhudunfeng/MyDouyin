@@ -30,7 +30,9 @@ func (a *app) hubEnsure(src hub.Source) {
 	case hub.Renren:
 		a.ensureRR()
 	case hub.TVBox:
-		a.ensureTV()
+		a.ensureTVSource(modeTVBox)
+	case hub.JPTTVideo:
+		a.ensureTVSource(modeJPTTVideo)
 	}
 }
 
@@ -45,7 +47,9 @@ func (a *app) hubProviders() []hub.Provider {
 		ps = append(ps, ttHubProvider{a: a})
 	}
 	for _, h := range a.dramaStates() {
-		if h != nil && h.svc != nil { ps = append(ps, hgHubProvider{a:a,h:h}) }
+		if h != nil && h.svc != nil {
+			ps = append(ps, hgHubProvider{a: a, h: h})
+		}
 	}
 	if a.bili != nil && a.bili.svc != nil {
 		ps = append(ps, biliHubProvider{a: a, b: a.bili})
@@ -56,8 +60,10 @@ func (a *app) hubProviders() []hub.Provider {
 	if a.rr != nil && a.rr.svc != nil {
 		ps = append(ps, rrHubProvider{a: a, r: a.rr})
 	}
-	if a.tv != nil && a.tv.svc != nil {
-		ps = append(ps, newTVHubProvider(a.tv))
+	for _, src := range []hub.Source{hub.TVBox, hub.JPTTVideo} {
+		if t := a.tvForSource(src); t != nil && t.svc != nil {
+			ps = append(ps, newTVHubProvider(t))
+		}
 	}
 	return ps
 }
