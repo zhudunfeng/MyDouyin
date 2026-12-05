@@ -2,13 +2,14 @@ package huangguo
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
-	"path"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -29,8 +30,9 @@ type hlsRange struct {
 
 // hlsSegment 是一个已经解析并校验过来源的 HLS 分片。
 type hlsSegment struct {
-	url       *url.URL // 分片公网地址。
-	byteRange hlsRange // 分片字节范围。
+	url        *url.URL       // 分片公网地址。
+	byteRange  hlsRange       // 分片字节范围。
+	encryption *hlsEncryption // 声明时固定的 AES 密钥地址与分片 IV。
 }
 
 // hlsPlaylist 保存媒体播放列表所需的初始化片段和普通分片。
@@ -57,6 +59,28 @@ type hlsDownloadSource struct {
 // DownloadEpisode 使用 UAV 解析得到的公开 HLS 源，将一个分集原子写入本地。
 // dst 必须是最终文件路径，函数会先写入 runtime 临时文件并在完成后发布。
 func (c *Client) DownloadEpisode(ctx context.Context, episodeID, dst string, progress func(done, total int64)) error {
+	return c.downloadEpisode(ctx, episodeID, dst, "", progress)
+}
+
+// DownloadEpisodeWithFFmpeg 下载并解密分集后，使用用户配置的 FFmpeg 将本地流封装为 MP4。
+func (c *Client) DownloadEpisodeWithFFmpeg(ctx context.Context, episodeID, dst, ffmpegPath string, progress func(done, total int64)) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ffmpegPath = strings.TrimSpace(ffmpegPath)
+	if ffmpegPath != "" {
+		// 任务开始即检查配置，避免下载完整分集后才发现程序路径无效。
+		binary, err := exec.LookPath(ffmpegPath)
+		if err != nil {
+			return failure("HG_DOWNLOAD_FFMPEG_PATH", "找不到配置的 FFmpeg，请检查可执行文件路径")
+		}
+		ffmpegPath = binary
+	}
+	return c.downloadEpisode(ctx, episodeID, dst, ffmpegPath, progress)
+}
+
+// downloadEpisode 统一原生下载与可选本地封装的凭据、进度及原子发布生命周期。
+func (c *Client) downloadEpisode(ctx context.Context, episodeID, dst, ffmpegPath string, progress func(done, total int64)) error {
 	if strings.TrimSpace(episodeID) == "" {
 		return failure("HG_DOWNLOAD_EPISODE", "分集标识为空")
 	}
@@ -93,7 +117,7 @@ func (c *Client) DownloadEpisode(ctx context.Context, episodeID, dst string, pro
 		return failure("HG_DOWNLOAD_LIVE", "该播放列表不是已结束的视频分集")
 	}
 
-	if err := os.MkdirAll(path.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return failure("HG_DOWNLOAD_DEST", "创建下载目录失败")
 	}
 	partDir := c.runtimeDir
@@ -110,20 +134,30 @@ func (c *Client) DownloadEpisode(ctx context.Context, episodeID, dst string, pro
 	}
 	part := partFile.Name()
 	f := partFile
-	completed := false
 	defer func() {
 		_ = f.Close()
-		if !completed {
-			_ = os.Remove(part)
-		}
+		// 发布成功后源文件已移动；封装、失败或取消时仍需删除解密临时流。
+		_ = os.Remove(part)
 	}()
 
 	total := int64(len(source.playlist.segments))
+	// 密钥只在本次分集下载中复用，绝不落盘或影响其他任务的凭据状态。
+	keys := make(map[string][]byte)
+	defer clear(keys)
+	encrypted := 0
+	for _, segment := range source.playlist.segments {
+		if segment.encryption != nil {
+			encrypted++
+		}
+	}
+	if encrypted > 0 {
+		log.Printf("黄果 HG_DOWNLOAD_AES128：分集 %s 使用 AES-128 解密，分片=%d", episodeID, encrypted)
+	}
 	if progress != nil {
 		progress(0, total)
 	}
 	if source.playlist.init != nil {
-		if err := downloadHLSResource(ctx, client, f, *source.playlist.init); err != nil {
+		if err := downloadHLSResource(ctx, client, f, *source.playlist.init, keys); err != nil {
 			return err
 		}
 	}
@@ -131,12 +165,15 @@ func (c *Client) DownloadEpisode(ctx context.Context, episodeID, dst string, pro
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := downloadHLSResource(ctx, client, f, segment); err != nil {
+		if err := downloadHLSResource(ctx, client, f, segment, keys); err != nil {
 			return err
 		}
 		if progress != nil {
 			progress(int64(i+1), total)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if err := f.Sync(); err != nil {
 		return failure("HG_DOWNLOAD_WRITE", "保存视频文件失败")
@@ -144,10 +181,21 @@ func (c *Client) DownloadEpisode(ctx context.Context, episodeID, dst string, pro
 	if err := f.Close(); err != nil {
 		return failure("HG_DOWNLOAD_WRITE", "关闭视频文件失败")
 	}
-	if err := publishDownloadedFile(part, dst); err != nil {
+	finalPart := part
+	if ffmpegPath != "" {
+		log.Printf("黄果 HG_DOWNLOAD_FFMPEG：分集 %s 开始本地 MP4 封装", episodeID)
+		finalPart, err = remuxHLSDownload(ctx, ffmpegPath, part)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(finalPart)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := publishDownloadedFile(finalPart, dst); err != nil {
 		return failure("HG_DOWNLOAD_WRITE", "完成视频文件保存失败")
 	}
-	completed = true
 	log.Printf("黄果 HG_DOWNLOAD_DONE：分集 %s 已保存，分片=%d", episodeID, len(source.playlist.segments))
 	return nil
 }
@@ -198,11 +246,12 @@ func publishDownloadedFile(part, dst string) error {
 func loadDownloadPlaylist(ctx context.Context, client *http.Client, start *url.URL) (hlsDownloadSource, error) {
 	current := start
 	for depth := 0; depth < maxDownloadPlaylistDepth; depth++ {
-		body, err := fetchDownloadResource(ctx, client, current, maxDownloadPlaylistBytes, false, hlsRange{})
+		body, responseURL, err := fetchDownloadResource(ctx, client, current, maxDownloadPlaylistBytes)
 		if err != nil {
 			return hlsDownloadSource{}, err
 		}
-		playlist, err := parseDownloadPlaylist(body, current)
+		// 相对密钥与分片地址必须以重定向后的实际播放列表地址为基准。
+		playlist, err := parseDownloadPlaylist(body, responseURL)
 		if err != nil {
 			return hlsDownloadSource{}, err
 		}
@@ -217,7 +266,7 @@ func loadDownloadPlaylist(ctx context.Context, client *http.Client, start *url.U
 	return hlsDownloadSource{}, failure("HG_DOWNLOAD_PLAYLIST", "主播放列表层级超过安全上限")
 }
 
-// parseDownloadPlaylist 解析公开 HLS 文本，拒绝加密和不完整直播列表。
+// parseDownloadPlaylist 解析公开 HLS 文本并固定每个分片声明时的加密状态。
 func parseDownloadPlaylist(body []byte, base *url.URL) (hlsPlaylist, error) {
 	if !strings.Contains(string(body), "#EXTM3U") {
 		return hlsPlaylist{}, failure("HG_DOWNLOAD_PLAYLIST", "HLS 播放列表格式无效")
@@ -226,6 +275,8 @@ func parseDownloadPlaylist(body []byte, base *url.URL) (hlsPlaylist, error) {
 	var out hlsPlaylist
 	var expectVariant bool
 	var pendingRange hlsRange
+	var encryption *hlsEncryption
+	var mediaSequence uint64
 	lastRangeEnd := map[string]int64{}
 	for i := 0; i < len(lines); i++ {
 		line := strings.TrimSpace(lines[i])
@@ -233,6 +284,12 @@ func parseDownloadPlaylist(body []byte, base *url.URL) (hlsPlaylist, error) {
 			continue
 		}
 		switch {
+		case strings.HasPrefix(line, "#EXT-X-MEDIA-SEQUENCE:"):
+			var err error
+			mediaSequence, err = strconv.ParseUint(strings.TrimSpace(strings.TrimPrefix(line, "#EXT-X-MEDIA-SEQUENCE:")), 10, 64)
+			if err != nil || len(out.segments) > 0 {
+				return hlsPlaylist{}, failure("HG_DOWNLOAD_SEQUENCE", "HLS 媒体序号无效")
+			}
 		case strings.HasPrefix(line, "#EXT-X-STREAM-INF:"):
 			attrs := hlsAttributes(strings.TrimPrefix(line, "#EXT-X-STREAM-INF:"))
 			bandwidth, _ := strconv.ParseInt(attrs["BANDWIDTH"], 10, 64)
@@ -248,16 +305,27 @@ func parseDownloadPlaylist(body []byte, base *url.URL) (hlsPlaylist, error) {
 			out.variants = append(out.variants, hlsVariant{bandwidth: bandwidth, area: area})
 			expectVariant = true
 		case strings.HasPrefix(line, "#EXT-X-KEY:"):
-			method := strings.ToUpper(hlsAttributes(strings.TrimPrefix(line, "#EXT-X-KEY:"))["METHOD"])
-			if method != "" && method != "NONE" {
-				return hlsPlaylist{}, failure("HG_DOWNLOAD_ENCRYPTED", "加密 HLS 分集暂不支持下载")
+			var err error
+			encryption, err = parseDownloadEncryption(hlsAttributes(strings.TrimPrefix(line, "#EXT-X-KEY:")), base)
+			if err != nil {
+				return hlsPlaylist{}, err
 			}
 		case strings.HasPrefix(line, "#EXT-X-MAP:"):
+			if out.init != nil {
+				return hlsPlaylist{}, failure("HG_DOWNLOAD_MAP_CHANGED", "暂不支持含多个初始化片段的 HLS 下载")
+			}
 			attrs := hlsAttributes(strings.TrimPrefix(line, "#EXT-X-MAP:"))
+			if encryption != nil && !encryption.explicitIV {
+				return hlsPlaylist{}, failure("HG_DOWNLOAD_MAP_IV", "AES-128 初始化片段缺少显式 IV")
+			}
+			if encryption != nil && attrs["BYTERANGE"] != "" {
+				return hlsPlaylist{}, failure("HG_DOWNLOAD_ENCRYPTED_RANGE", "暂不支持加密 HLS 字节范围下载")
+			}
 			segment, err := resolveHLSSegment(base, attrs["URI"], hlsRange{})
 			if err != nil {
 				return hlsPlaylist{}, err
 			}
+			segment.encryption = encryption
 			out.init = &segment
 		case strings.HasPrefix(line, "#EXT-X-BYTERANGE:"):
 			raw := strings.TrimPrefix(line, "#EXT-X-BYTERANGE:")
@@ -297,6 +365,21 @@ func parseDownloadPlaylist(body []byte, base *url.URL) (hlsPlaylist, error) {
 			if err != nil {
 				return hlsPlaylist{}, err
 			}
+			if encryption != nil {
+				if segment.byteRange.set {
+					return hlsPlaylist{}, failure("HG_DOWNLOAD_ENCRYPTED_RANGE", "暂不支持加密 HLS 字节范围下载")
+				}
+				sequence := mediaSequence + uint64(len(out.segments))
+				if sequence < mediaSequence {
+					return hlsPlaylist{}, failure("HG_DOWNLOAD_SEQUENCE", "HLS 媒体序号超出范围")
+				}
+				// 每段独立快照，换钥或 NONE 不得回写前面分片的解密状态。
+				state := *encryption
+				if !state.explicitIV {
+					binary.BigEndian.PutUint64(state.iv[8:], sequence)
+				}
+				segment.encryption = &state
+			}
 			if segment.byteRange.set {
 				if segment.byteRange.offset < 0 {
 					segment.byteRange.offset = lastRangeEnd[segment.url.String()]
@@ -328,16 +411,27 @@ func parseDownloadPlaylist(body []byte, base *url.URL) (hlsPlaylist, error) {
 	return out, nil
 }
 
-// hlsAttributes 读取 HLS 属性列表中的简单键值，忽略未知属性。
+// hlsAttributes 按引号边界读取 HLS 属性，保留密钥 URI 查询参数内的逗号。
 func hlsAttributes(raw string) map[string]string {
 	out := map[string]string{}
-	for _, item := range strings.Split(raw, ",") {
-		key, value, ok := strings.Cut(item, "=")
+	for raw != "" {
+		raw = strings.TrimLeft(raw, ", \t")
+		key, rest, ok := strings.Cut(raw, "=")
 		if !ok {
-			continue
+			break
 		}
-		key, value = strings.TrimSpace(strings.ToUpper(key)), strings.Trim(strings.TrimSpace(value), `"`)
-		out[key] = value
+		rest = strings.TrimSpace(rest)
+		var value string
+		if strings.HasPrefix(rest, `"`) {
+			end := strings.IndexByte(rest[1:], '"')
+			if end < 0 {
+				break
+			}
+			value, raw = rest[1:end+1], rest[end+2:]
+		} else {
+			value, raw, _ = strings.Cut(rest, ",")
+		}
+		out[strings.ToUpper(strings.TrimSpace(key))] = strings.TrimSpace(value)
 	}
 	return out
 }
@@ -361,26 +455,35 @@ func resolveHLSSegment(base *url.URL, raw string, byteRange hlsRange) (hlsSegmen
 }
 
 // fetchDownloadResource 请求播放列表或分片，并沿用黄果媒体客户端的认证快照。
-func fetchDownloadResource(ctx context.Context, client *http.Client, raw *url.URL, maxBytes int64, rangeRequest bool, byteRange hlsRange) ([]byte, error) {
+func fetchDownloadResource(ctx context.Context, client *http.Client, raw *url.URL, maxBytes int64) ([]byte, *url.URL, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw.String(), nil)
 	if err != nil {
-		return nil, failure("HG_DOWNLOAD_REQUEST", "HLS 资源请求地址无效")
-	}
-	if rangeRequest && byteRange.set {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", byteRange.offset, byteRange.offset+byteRange.length-1))
+		return nil, nil, failure("HG_DOWNLOAD_REQUEST", "HLS 资源请求地址无效")
 	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
-		return nil, failure("HG_DOWNLOAD_TRANSPORT", "HLS 资源请求失败")
+		return nil, nil, failure("HG_DOWNLOAD_TRANSPORT", "HLS 资源请求失败")
 	}
-	return readResponse(resp, maxBytes)
+	body, err := readResponse(resp, maxBytes)
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
+	return body, resp.Request.URL, err
 }
 
 // downloadHLSResource 将一个 HLS 资源流式写入目标文件，避免把整集载入内存。
-func downloadHLSResource(ctx context.Context, client *http.Client, dst io.Writer, segment hlsSegment) error {
+func downloadHLSResource(ctx context.Context, client *http.Client, dst io.Writer, segment hlsSegment, keys map[string][]byte) error {
+	var key []byte
+	if segment.encryption != nil {
+		var err error
+		key, err = downloadHLSKey(ctx, client, segment.encryption.keyURL, keys)
+		if err != nil {
+			return err
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, segment.url.String(), nil)
 	if err != nil {
 		return failure("HG_DOWNLOAD_REQUEST", "HLS 分片请求地址无效")
@@ -404,6 +507,9 @@ func downloadHLSResource(ctx context.Context, client *http.Client, dst io.Writer
 	}
 	if length := resp.ContentLength; length > maxDownloadResourceBytes {
 		return failure("HG_DOWNLOAD_LIMIT", "HLS 分片超过大小限制")
+	}
+	if segment.encryption != nil {
+		return decryptHLSResource(ctx, dst, io.LimitReader(resp.Body, maxDownloadResourceBytes+1), key, segment.encryption.iv)
 	}
 	n, err := io.Copy(dst, io.LimitReader(resp.Body, maxDownloadResourceBytes+1))
 	if err != nil {

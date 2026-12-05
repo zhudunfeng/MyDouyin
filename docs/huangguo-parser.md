@@ -24,7 +24,7 @@ Go 移植增加了 MyDouyin 的 `hg.Service` 数据映射、用户可配置镜�
 5. 分集来自 `data-web-play` 内实际存在的 `a.hg-web-play__ep[data-ep-id][href]`。未发布的 `span`、预加载键、跨剧链接和编号不符链接不进入选集。
 6. 播放每次重新读取分集页面。公开 `videoSrc` 为空时，向 `/api/videos/{id}/episodes/{ep}/playback` 发送匿名 JSON `{}`。不跟随播放接口重定向，不导入 Cookie 或 Authorization，不移植加密 edge 协议。
 7. 播放响应必须成功，ID/集号一致，`manifest_method` 为 `GET`，`streams` 和 `cdn` 为对象，主源为公网 HTTPS `.m3u8`。同一响应的 HEVC 备用源仅在符合相同 HLS URL 校验时加入质量列表。
-8. CDN 认证字段只接受 `x-cdn-auth` 与 `x-cdn-app`。认证值有长度和控制字符限制。`PlaybackClient(episodeID)` 固定每集凭据副本，按准确来源域及 `m3u8Enabled` / `otherEnabled` 开关决定附加范围。跨域、图片和未启用的分段不接收认证头。最多跟随 5 次公网 HTTPS 媒体重定向，每次重建认证头，拒绝私网目标。
+8. CDN 认证字段只接受 `x-cdn-auth` 与 `x-cdn-app`。认证值有长度和控制字符限制。`PlaybackClient(episodeID)` 固定每集凭据副本，按准确来源域及 `m3u8Enabled` / `otherEnabled` 开关决定附加范围。跨域、图片和未启用的分段不接收认证头。下载器明确标记的 HLS 密钥请求也受同源和 `otherEnabled` 约束，支持 `.key`、`.bin` 及无扩展名密钥，不放宽普通资源认证范围。最多跟随 5 次公网 HTTPS 媒体重定向，每次重建认证头，拒绝私网目标。
 9. 系列更新时间来自 JSON-LD 的 `dateModified`，不将创建时间冒充上新日期或单集发布日期。
 10. 页面上限为 4 MiB，JSON 上限为 1 MiB，播放响应上限为 256 KiB；单页最多 100 部短剧，单剧最多 1,000 条公开分集。目录缓存有 120 秒有效期，最多保留 128 部短剧。
 11. 列表封面先读取卡片自身明确提供的图片属性，再读取当前剧集封面链接内的图片，不搜索其他徽标和头像。同节点优先使用惰性加载地址、响应式图片和 CSS `url(...)`，最后使用普通 `src`；逐一校验候选，避免默认图或无效首项遮盖真实图片。详情优先使用已校验身份的初始 JSON 图片，再使用当前剧集的 `VideoObject`；视频 URL/标识去除查询及片段后必须匹配当前剧集，无法识别的地址和其他剧集地址均拒绝。仅在没有具体地址（或 `@id` 只有片段）时以准确标题匹配。OpenGraph 后备要求视频类型和匹配的 `og:url`，普通 `WebPage` 或未绑定视频的站点分享图不会覆盖列表封面。分集继承选定的详情封面。所有地址仍须通过公网 HTTPS 校验，图片请求保留重定向上限、大小限制和当前线路 Referer。加密图片协议仍不会被猜测或执行。
@@ -37,7 +37,11 @@ Go 移植增加了 MyDouyin 的 `hg.Service` 数据映射、用户可配置镜�
 
 `RefreshRoutes` 是由用户操作触发的扩展。它只读取已配置的 `entry` / `publication` 页面内明确标注为地址、线路、入口或访问方式的 HTTPS 根地址锚点，不执行 JavaScript，不猜测官方配置 API。仅含 JavaScript 的地址发布页将返回 `HG_ROUTE_DISCOVERY_EMPTY` 并保留现配置。
 
-封面缓存仍由桌面调用方写入项目 `runtime/huangguo/covers`，签名播放地址和认证头只保存在内存。视频下载由客户端的 `DownloadEpisode` 完成：它复用同一分集的 UAV 播放解析和 `PlaybackClient(episodeID)` 认证快照，支持有限层级主播放列表、已结束媒体列表、`#EXT-X-MAP` 和普通分片，拒绝 AES-128/SAMPLE-AES 等加密 HLS。下载先写项目 `runtime/huangguo/downloads` 下的临时文件，成功后发布到目标目录，取消或失败会清理临时文件。
+封面缓存仍由桌面调用方写入项目 `runtime/huangguo/covers`，签名播放地址和认证头只保存在内存。视频下载由客户端的 `DownloadEpisode` 完成：它复用同一分集的 UAV 播放解析和 `PlaybackClient(episodeID)` 认证快照，支持有限层级主播放列表、已结束媒体列表、单个 `#EXT-X-MAP` 和普通分片。播放列表跳转后，相对密钥与分片地址以最终响应地址为基准。
+
+HLS 下载现支持 UAV `sites/base.py` 中的标准 `identity AES-128` 语义。每段固定当时的密钥和 IV，支持显式十六进制 IV、非零 `EXT-X-MEDIA-SEQUENCE` 的隐式 IV、换钥及 `METHOD=NONE`。密钥必须是公开 HTTPS 资源返回的原始 16 字节，只在当前下载任务内存中复用。分片以固定缓冲执行 AES-CBC，验证长度和 PKCS#7 填充后写入明文。加密 MAP 必须显式声明 IV；SAMPLE-AES、其他 KEYFORMAT、加密 BYTERANGE 和多个 MAP 暂不支持，并返回各自明确错误。密钥获取、长度、IV、序号、密文和填充失败均有独立 `HG_DOWNLOAD_*` 错误码。
+
+下载先写项目 `runtime/huangguo/downloads` 下的临时文件，成功后发布到目标目录，取消或失败会清理临时文件。桌面“设置 → 黄果短剧 → 视频保存”中的 FFmpeg 可执行文件路径可手填或选择，并保存到 `huangguoFFmpegPath`；可填系统 PATH 中的 `ffmpeg` 命令或可执行文件完整路径。留空时使用原生下载，配置后任务调用 `DownloadEpisodeWithFFmpeg`，将已下载解密的本地 TS/fMP4 无转码封装为 MP4。FFmpeg 通过参数数组启动，Windows 隐藏后台控制台，网络 URL、认证值和密钥不进入子进程参数。配置在任务开始时固定，路径无效会在联网前报错；封装失败或取消不覆盖已有完整文件，原生流和封装临时文件都会清理。程序不自动下载或打包 FFmpeg。
 
 桌面设置中的 `huangguoSaveDir` 是黄果视频缓存和默认保存目录，留空时使用系统 Downloads 下的 `MyDouyin-Huangguo`。剧集详情页的“缓存全剧”按分集顺序写入该目录的剧集子目录；“另存剧集”通过系统目录选择器写入用户指定目录。完整缓存文件会在播放时优先打开，文件不存在或本地播放器打开失败时回退到在线 UAV HLS。普通设置、收藏和历史由现有应用持久化机制管理。
 
@@ -51,7 +55,7 @@ UAV 固定提交在列表中明确输出空 `thumbnail`，详情将 `_imageUrl` 
 
 ## 验证
 
-`go test ./internal/huangguo` 完全使用受控内存 HTTP 传输，覆盖目录过滤、真实分集身份、播放信息新鲜度、认证头作用范围、非法播放响应、线路回退、手动切换不触网、发布页不执行脚本、分页、配置代次竞争、媒体重定向、HLS 主列表选择、分片原子写入、加密 HLS 拒绝和取消行为。`go vet ./internal/huangguo` 检查静态问题。测试不访问黄果线上站点。
+`go test ./internal/huangguo` 使用受控内存 HTTP 传输，覆盖目录过滤、真实分集身份、播放信息新鲜度、认证头作用范围、非法播放响应、线路回退、手动切换不触网、发布页不执行脚本、分页、配置代次竞争、媒体重定向、HLS 主列表选择、分片原子写入、AES-128 隐式/显式 IV、换钥/NONE、初始化片段、错误密文和取消清理。安装了 FFmpeg 时，额外生成本地 TS、fMP4 和带 MAP 的 TS 夹具，验证真实 AES 下载后的 MP4 封装及重新解复用；没有 FFmpeg 时仅跳过这些外部程序集成测试。输入格式按本地流的 MP4 盒标识选择，不能将存在 MAP 等同于 fMP4。`go vet ./internal/huangguo` 检查静态问题。测试不访问黄果线上站点。
 
 黄果播放错误在显示或打印前应调用 `SanitizeError`，以隐藏标准库 URL 错误中的签名查询和临时认证值。该函数保留 `errors.Is` / `errors.As` 所需原因链。
 

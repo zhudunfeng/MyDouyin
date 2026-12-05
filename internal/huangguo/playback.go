@@ -48,7 +48,9 @@ func (t *mediaTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		r.Header.Set("Referer", credential.referer)
 		r.Header.Set("Origin", credential.pageOrigin)
 		ext := strings.ToLower(path.Ext(req.URL.Path))
-		if ext == ".m3u8" && credential.manifest || (ext == ".ts" || ext == ".m4s" || ext == ".key") && credential.other {
+		keyRequest, _ := req.Context().Value(hlsKeyRequest{}).(bool)
+		// HLS 声明的密钥可能没有扩展名；仅对明确标记且同源的请求复用 otherEnabled。
+		if ext == ".m3u8" && credential.manifest || (ext == ".ts" || ext == ".m4s" || ext == ".key" || keyRequest) && credential.other {
 			r.Header.Set("x-cdn-auth", credential.auth)
 			r.Header.Set("x-cdn-app", credential.app)
 		}

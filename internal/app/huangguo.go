@@ -495,6 +495,25 @@ func (a *app) huangguoSettings(c *ui.Context, group func(string, func()), row fu
 			}
 		})
 		row("当前目录", a.huangguoDownloadStatusText(), nil)
+		row("FFmpeg MP4封装", "下载解密完成后，用 FFmpeg 无转码封装本地 MP4。留空使用原生下载；可填 PATH 中的 ffmpeg 命令或可执行文件绝对路径。", func() {
+			ui.Column(c).Width(260).Gap(6).Children(func() {
+				ui.Row(c.Key("huangguo-ffmpeg-wrap")).Width(260).Height(32).PaddingX(10).AlignItems(ui.Center).
+					Background(pal.searchTint).Border(1, onOff(c.Focused(a.huangguoFFmpegBox), pal.focusBorder, pal.searchBorder)).Children(func() {
+					ui.TextInputBase(c.Key("huangguo-ffmpeg"), &a.huangguoFFmpegPath).Bind(&a.huangguoFFmpegBox).Grow(1).
+						Placeholder("留空使用原生下载").FontSize(12).Label("黄果 FFmpeg 路径")
+				})
+				ui.Row(c).Gap(6).Children(func() {
+					if ui.Button(c.Key("huangguo-pick-ffmpeg"), "选择文件").Label("选择 FFmpeg 可执行文件").Clicked() {
+						a.huangguoPickFFmpeg()
+					}
+					if ui.Button(c.Key("huangguo-clear-ffmpeg"), "清空").Label("清空 FFmpeg 路径").Disabled(strings.TrimSpace(a.huangguoFFmpegPath) == "").Clicked() {
+						a.huangguoFFmpegPath = ""
+						a.saveSettings()
+						log.Printf("黄果 HG_DOWNLOAD_FFMPEG_CONFIG：已恢复原生下载")
+					}
+				})
+			})
+		})
 	})
 	group("当前支持范围", func() {
 		row("公开解析", "支持 AI短剧、AI漫剧、搜索、选集与播放；评论、弹幕、账号和加密封面暂不支持。", func() {})

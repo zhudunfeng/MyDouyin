@@ -507,9 +507,11 @@ type app struct {
 	huangguoURL        string                                    // 黄果手动选定地址。
 	huangguoRoutes     []huangguo.Route                          // 页面维护的黄果候选线路。
 	huangguoSaveDir    string                                    // 黄果视频缓存和默认保存目录。
+	huangguoFFmpegPath string                                    // 黄果本地 MP4 封装程序，留空沿用原生下载。
 	huangguoDraft      string                                    // 新线路输入内容。
 	huangguoDraftBox   ui.Handle                                 // 新线路输入框焦点。
 	huangguoSaveDirBox ui.Handle                                 // 黄果保存目录输入框焦点。
+	huangguoFFmpegBox  ui.Handle                                 // 黄果 FFmpeg 路径输入框焦点。
 	huangguoEditor     *huangguoRouteEditor                      // 已保存线路的独立编辑草稿。
 	huangguoRefreshing bool                                      // 官方线路刷新是否进行中。
 	huangguoRefreshGen uint64                                    // 过滤过时的线路刷新响应。

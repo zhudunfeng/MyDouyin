@@ -75,6 +75,8 @@ type settings struct {
 	AISub           *aisub.Config    `json:"aiSub,omitempty"`          // AI 实时字幕用户自填接口配置
 	AISubAuto       bool             `json:"aiSubAuto,omitempty"`      // 无自带字幕时自动启用 AI 字幕
 
+	HuangguoFFmpegPath string `json:"huangguoFFmpegPath,omitempty"` // 黄果本地 MP4 封装程序路径或 PATH 命令。
+
 	// KeyBindings are the shortcuts bound to other keys than their defaults,
 	// by keyAction id, as "speedUp": "Shift+Period"; "" for none.
 	KeyBindings map[string]string `json:"keyBindings,omitempty"`
@@ -131,6 +133,7 @@ func (s settings) equal(other settings) bool {
 		s.Theme == other.Theme &&
 		s.Mode == other.Mode &&
 		s.HuangguoURL == other.HuangguoURL && slices.Equal(s.HuangguoRoutes, other.HuangguoRoutes) && s.HuangguoSaveDir == other.HuangguoSaveDir &&
+		s.HuangguoFFmpegPath == other.HuangguoFFmpegPath &&
 		d1 == d2 &&
 		s.HGSignerURL == other.HGSignerURL &&
 		s.HGSignerToken == other.HGSignerToken &&
@@ -200,6 +203,7 @@ func (a *app) loadSettings(file string) {
 	a.jmShunt = s.JMComicShunt
 	a.huangguoURL, a.huangguoRoutes = s.HuangguoURL, slices.Clone(s.HuangguoRoutes)
 	a.huangguoSaveDir = strings.TrimSpace(s.HuangguoSaveDir)
+	a.huangguoFFmpegPath = strings.TrimSpace(s.HuangguoFFmpegPath)
 	a.hgDirect = hgDirect
 	a.hgSignerURL = strings.TrimSpace(s.HGSignerURL)
 	a.hgSignerToken = strings.TrimSpace(s.HGSignerToken)
@@ -314,6 +318,8 @@ func (a *app) current() settings {
 		AISub:          aiSubCfg,
 		AISubAuto:      a.aiSub.autoEnable,
 		KeyBindings:    a.keyOverrides,
+
+		HuangguoFFmpegPath: strings.TrimSpace(a.huangguoFFmpegPath),
 	}
 }
 

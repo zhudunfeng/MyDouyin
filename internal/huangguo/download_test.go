@@ -60,8 +60,8 @@ func TestDownloadEpisodeWritesAtomicHLS(t *testing.T) {
 	}
 }
 
-// TestDownloadEpisodeRejectsEncryptedAndCleansPart 验证加密 HLS 被拒绝且失败会清理临时文件。
-func TestDownloadEpisodeRejectsEncryptedAndCleansPart(t *testing.T) {
+// TestDownloadEpisodeRejectsSampleAESAndCleansPart 验证未支持的采样加密被拒绝且不发布文件。
+func TestDownloadEpisodeRejectsSampleAESAndCleansPart(t *testing.T) {
 	f := &fixtureTransport{respond: func(r *http.Request) (int, string) {
 		if r.URL.Host == "one.example.test" && r.Method == "GET" && r.URL.Path == "/video/42/" {
 			return 200, detailFixture("")
@@ -70,7 +70,7 @@ func TestDownloadEpisodeRejectsEncryptedAndCleansPart(t *testing.T) {
 			return 200, `{"status":1,"data":{"id":42,"ep":1,"manifest_method":"GET","streams":{"main":"https://cdn.example.test/show/index.m3u8"},"cdn":{}}}`
 		}
 		if r.URL.Host == "cdn.example.test" {
-			return 200, "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.key\"\n#EXTINF:1,\nseg.ts\n#EXT-X-ENDLIST\n"
+			return 200, "#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"key.key\"\n#EXTINF:1,\nseg.ts\n#EXT-X-ENDLIST\n"
 		}
 		return 404, "missing"
 	}}
@@ -81,6 +81,9 @@ func TestDownloadEpisodeRejectsEncryptedAndCleansPart(t *testing.T) {
 	err := c.DownloadEpisode(context.Background(), "42:1", dst, nil)
 	if err == nil || !strings.Contains(err.Error(), "HG_DOWNLOAD_ENCRYPTED") {
 		t.Fatalf("加密 HLS 未拒绝：%v", err)
+	}
+	if _, statErr := os.Stat(dst); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("未支持的 HLS 发布了目标文件：%v", statErr)
 	}
 	if _, statErr := os.Stat(dst + ".part"); !errors.Is(statErr, os.ErrNotExist) {
 		t.Fatalf("失败临时文件仍存在：%v", statErr)
