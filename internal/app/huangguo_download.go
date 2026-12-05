@@ -22,6 +22,12 @@ type huangguoEpisodeDownloader interface {
 	DownloadEpisode(context.Context, string, string, func(done, total int64)) error
 }
 
+// huangguoEpisodeFFmpegDownloader 是下载完成后使用本地程序封装 MP4 的可选能力。
+type huangguoEpisodeFFmpegDownloader interface {
+	// DownloadEpisodeWithFFmpeg 下载解密后的本地流，并用指定程序执行无转码封装。
+	DownloadEpisodeWithFFmpeg(context.Context, string, string, string, func(done, total int64)) error
+}
+
 // huangguoDownloadTask 保存一个剧集下载任务的 UI 状态。
 type huangguoDownloadTask struct {
 	cancel   context.CancelFunc // 取消当前剧集下载。
@@ -138,12 +144,26 @@ func (a *app) huangguoStartSeriesDownload(series hg.Series, episodes []hg.Episod
 		return
 	}
 	downloader := h.svc.(huangguoEpisodeDownloader)
+	download := downloader.DownloadEpisode
+	// 固定本次任务的封装配置，后续设置编辑不能改变正在下载的分集。
+	ffmpegPath := strings.TrimSpace(a.huangguoFFmpegPath)
+	if ffmpegPath != "" {
+		ffmpegDownloader, ok := h.svc.(huangguoEpisodeFFmpegDownloader)
+		if !ok {
+			a.toast = "HG_DOWNLOAD_FFMPEG_CAPABILITY：当前黄果服务不支持 FFmpeg MP4 封装"
+			log.Printf("黄果 HG_DOWNLOAD_FFMPEG_CAPABILITY：当前服务缺少本地 MP4 封装能力")
+			return
+		}
+		download = func(ctx context.Context, episodeID, dst string, progress func(done, total int64)) error {
+			return ffmpegDownloader.DownloadEpisodeWithFFmpeg(ctx, episodeID, dst, ffmpegPath, progress)
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	task := &huangguoDownloadTask{cancel: cancel, total: len(episodes)}
 	a.huangguoDownloads[key] = task
 	toastID := "huangguo-download:" + key
 	a.saveToasts = append(a.saveToasts, ui.Toast{ID: toastID, Title: "黄果" + label + "：准备下载", Timeout: -1})
-	log.Printf("黄果 HG_DOWNLOAD_START：剧集=%s，分集=%d，类型=%s", series.ID, len(episodes), label)
+	log.Printf("黄果 HG_DOWNLOAD_START：剧集=%s，分集=%d，类型=%s，FFmpeg封装=%t", series.ID, len(episodes), label, ffmpegPath != "")
 
 	go func() {
 		var taskErr error
@@ -164,7 +184,7 @@ func (a *app) huangguoStartSeriesDownload(series hg.Series, episodes []hg.Episod
 				task.current, task.done, task.segments = i+1, 0, 0
 				a.saveToasts = append(a.saveToasts, ui.Toast{ID: toastID, Title: fmt.Sprintf("黄果%s：第%d/%d集准备下载", label, i+1, len(episodes)), Timeout: -1})
 			})
-			err := downloader.DownloadEpisode(ctx, ep.ID, dst, func(done, total int64) {
+			err := download(ctx, ep.ID, dst, func(done, total int64) {
 				a.post(func() {
 					task.current, task.done, task.segments = i+1, done, total
 					if total > 0 {
@@ -218,6 +238,23 @@ func (a *app) huangguoPickSaveDir() {
 			a.saveSettings()
 			a.toast = "黄果视频缓存目录已更新"
 			log.Printf("黄果 HG_DOWNLOAD_DIR：已设置缓存目录 %s", a.huangguoSaveDir)
+		})
+	}()
+}
+
+// huangguoPickFFmpeg 选择本地封装程序并立即保存，不增加二次确认。
+func (a *app) huangguoPickFFmpeg() {
+	defaultPath := strings.TrimSpace(a.huangguoFFmpegPath)
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: a.win, Title: "选择 FFmpeg 可执行文件", DefaultPath: defaultPath})
+		if err != nil || len(paths) == 0 || strings.TrimSpace(paths[0]) == "" {
+			return
+		}
+		a.post(func() {
+			a.huangguoFFmpegPath = filepath.Clean(paths[0])
+			a.saveSettings()
+			a.toast = "黄果 FFmpeg MP4 封装程序已更新"
+			log.Printf("黄果 HG_DOWNLOAD_FFMPEG_CONFIG：已选择本地 MP4 封装程序")
 		})
 	}()
 }
