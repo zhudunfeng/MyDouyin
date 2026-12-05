@@ -16,6 +16,7 @@ import (
 	"douyin/internal/aisub"
 	"douyin/internal/dy"
 	"douyin/internal/huangguo"
+	"douyin/internal/jmcomic"
 	"douyin/internal/yt"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -26,6 +27,9 @@ import (
 // (连播, the bullet comments, the definition, the volume). They live beside
 // the login's cookies.
 type settings struct {
+	JMComicRoutes   []jmcomic.Route  `json:"jmcomicRoutes,omitempty"` // 漫画候选访问地址。
+	JMComicURL      string           `json:"jmcomicURL,omitempty"`    // 漫画当前访问地址。
+	JMComicShunt    int              `json:"jmcomicShunt,omitempty"`  // 漫画分流线路。
 	AutoNext        bool             `json:"autoNext"`
 	SkipLive        bool             `json:"skipLive,omitempty"`
 	LoudnessNorm    bool             `json:"loudnessNorm,omitempty"` // 音量均衡
@@ -105,6 +109,7 @@ func (s settings) equal(other settings) bool {
 		return va == vb
 	}
 	return s.AutoNext == other.AutoNext &&
+		s.JMComicURL == other.JMComicURL && s.JMComicShunt == other.JMComicShunt && slices.Equal(s.JMComicRoutes, other.JMComicRoutes) &&
 		s.SkipLive == other.SkipLive &&
 		s.LoudnessNorm == other.LoudnessNorm &&
 		s.Danmaku == other.Danmaku &&
@@ -190,6 +195,9 @@ func (a *app) loadSettings(file string) {
 	a.setDanmakuBlock(s.DanmakuBlock)
 	a.orbit.theme = s.Theme
 	a.mode = parseAppMode(s.Mode)
+	a.jmRoutes = slices.Clone(s.JMComicRoutes)
+	a.jmURL = s.JMComicURL
+	a.jmShunt = s.JMComicShunt
 	a.huangguoURL, a.huangguoRoutes = s.HuangguoURL, slices.Clone(s.HuangguoRoutes)
 	a.huangguoSaveDir = strings.TrimSpace(s.HuangguoSaveDir)
 	a.hgDirect = hgDirect
@@ -262,6 +270,7 @@ func (a *app) current() settings {
 		aiSubCfg = &norm
 	}
 	return settings{
+		JMComicRoutes: slices.Clone(a.jmRoutes), JMComicURL: a.jmURL, JMComicShunt: a.jmShunt,
 		AutoNext:       a.autoNext,
 		SkipLive:       a.skipLive,
 		LoudnessNorm:   a.loudnessNorm,

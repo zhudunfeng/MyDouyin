@@ -92,6 +92,8 @@ func (a *app) view(c *ui.Context) {
 	a.mainVideo.begin(a.win)
 	defer a.mainVideo.end()
 	switch a.mode {
+	case modeJMComic:
+		a.mainVideo.off = true
 	case modeHongguo, modeHuangguo:
 		a.mainVideo.off = !a.hgPlaying() || a.settingsOpen || a.upd.dialogOpen || a.brandMenuOpen || a.hgModalOpen() || a.picViewer.open
 	case modeBili:
@@ -131,7 +133,7 @@ func (a *app) view(c *ui.Context) {
 	tvInputFocused := a.mode == modeTVBox && a.tv != nil && a.tv.inputFocused(c)
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
 	modalOpen := a.settingsOpen || a.upd.dialogOpen || a.loginOpen || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.ytModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.hubUI.open
-	textFocused := liveInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || ytSearchFocused || rrInputFocused || tvInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput
+	textFocused := a.jmInputFocused(c) || liveInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || ytSearchFocused || rrInputFocused || tvInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput
 	if !modalOpen && !textFocused {
 		c.OnShortcut(ui.Cmd, ui.Key1, func() { a.switchMode(modeDouyin) })
 		c.OnShortcut(ui.Cmd, ui.Key2, func() { a.switchMode(modeHongguo) })
@@ -141,6 +143,7 @@ func (a *app) view(c *ui.Context) {
 		c.OnShortcut(ui.Cmd, ui.Key6, func() { a.switchMode(modeRenren) })
 		c.OnShortcut(ui.Cmd, ui.Key7, func() { a.switchMode(modeTVBox) })
 		c.OnShortcut(ui.Cmd, ui.Key8, func() { a.switchMode(modeHuangguo) })
+		c.OnShortcut(ui.Cmd, ui.Key9, func() { a.switchMode(modeJMComic) })
 	}
 	if a.isShortVideo() && !modalOpen && !textFocused {
 		onArrow(c, ui.KeyDown, true, func() { a.step(1) })
@@ -189,6 +192,10 @@ func (a *app) view(c *ui.Context) {
 		}
 	}
 	root.Children(func() {
+		if a.mode == modeJMComic {
+			a.jmView(c)
+			return
+		}
 		if a.isDramaMode() {
 			a.hgView(c)
 			return

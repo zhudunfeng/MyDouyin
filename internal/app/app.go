@@ -29,6 +29,7 @@ import (
 	"douyin/internal/hg"
 	"douyin/internal/huangguo"
 	"douyin/internal/hub"
+	"douyin/internal/jmcomic"
 	"douyin/internal/media"
 	"douyin/internal/rr"
 	"douyin/internal/tiktok"
@@ -266,6 +267,11 @@ func (h *stageHUD) want(s *slot, now time.Time, px, py float32, over, pinned boo
 
 // app is read and changed on the main thread: by the view, and by goroutines through post.
 type app struct {
+	jm                  *jmApp                                        // 漫画页面及阅读状态的独立所有者。
+	jmRoutes            []jmcomic.Route                               // 漫画可配置候选地址。
+	jmURL               string                                        // 漫画当前手动选择的地址。
+	jmShunt             int                                           // 漫画当前分流线路。
+	newJMService        func(jmcomic.Config) (jmcomic.Service, error) // 漫画服务工厂，测试注入离线传输。
 	win                 *mygo.Window
 	mainVideo, pipVideo nativeSurface
 	c                   *dy.Client
@@ -2031,6 +2037,10 @@ func (a *app) escape() {
 	}
 	if a.settingsOpen {
 		a.settingsOpen = false
+		return
+	}
+	if a.mode == modeJMComic {
+		a.jmBack()
 		return
 	}
 	if a.isDramaMode() {
@@ -3808,6 +3818,7 @@ func Run() error {
 		a.win.OnClosed(func() {
 			stopReleases()
 			a.closeDramaModes()
+			a.jmClose()
 			a.biliClose()
 			a.ytClose()
 			a.rrClose()
@@ -3845,6 +3856,9 @@ func Run() error {
 			a.syncAlwaysOnTop()
 		})
 		switch a.mode {
+		case modeJMComic:
+			a.ensureJM()
+			a.jmEnsureLoaded()
 		case modeHongguo, modeHuangguo:
 			a.ensureHG()
 			a.hgEnsureActiveLoaded()
