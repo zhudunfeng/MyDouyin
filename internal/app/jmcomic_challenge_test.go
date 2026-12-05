@@ -54,6 +54,7 @@ func TestJMComicChallengeRetry(t *testing.T) {
 		return jmcomic.New(cfg)
 	}})
 	t.Cleanup(a.jmClose)
+	a.jmGoRoot(jmBrowse)
 	tt := newTester(a)
 	tt.Frame()
 	jmWait(t, a, tt, func() bool { return !a.jm.busy && a.jm.err != "" })

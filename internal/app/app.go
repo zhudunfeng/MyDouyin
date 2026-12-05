@@ -271,6 +271,7 @@ type app struct {
 	jmRoutes            []jmcomic.Route                               // 漫画可配置候选地址。
 	jmURL               string                                        // 漫画当前手动选择的地址。
 	jmShunt             int                                           // 漫画当前分流线路。
+	jmReadMode          jmReadMode                                    // 漫画单页或连续阅读偏好。
 	newJMService        func(jmcomic.Config) (jmcomic.Service, error) // 漫画服务工厂，测试注入离线传输。
 	win                 *mygo.Window
 	mainVideo, pipVideo nativeSurface

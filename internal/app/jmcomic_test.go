@@ -102,6 +102,9 @@ func TestJMComicUIFlow(t *testing.T) {
 	if err := tt.Click("切换到 MyJMComic"); err != nil {
 		t.Fatal(err)
 	}
+	if err := tt.Click("漫画列表"); err != nil {
+		t.Fatal(err)
+	}
 	jmWait(t, a, tt, func() bool { return a.jm != nil && !a.jm.busy && len(a.jm.list.Items) > 0 })
 	if err := tt.Click("下一页列表"); err != nil {
 		t.Fatal(err)

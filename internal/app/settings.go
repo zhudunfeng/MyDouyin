@@ -27,9 +27,10 @@ import (
 // (连播, the bullet comments, the definition, the volume). They live beside
 // the login's cookies.
 type settings struct {
-	JMComicRoutes   []jmcomic.Route  `json:"jmcomicRoutes,omitempty"` // 漫画候选访问地址。
-	JMComicURL      string           `json:"jmcomicURL,omitempty"`    // 漫画当前访问地址。
-	JMComicShunt    int              `json:"jmcomicShunt,omitempty"`  // 漫画分流线路。
+	JMComicRoutes   []jmcomic.Route  `json:"jmcomicRoutes,omitempty"`   // 漫画候选访问地址。
+	JMComicURL      string           `json:"jmcomicURL,omitempty"`      // 漫画当前访问地址。
+	JMComicShunt    int              `json:"jmcomicShunt,omitempty"`    // 漫画分流线路。
+	JMComicReadMode string           `json:"jmcomicReadMode,omitempty"` // 漫画阅读模式。
 	AutoNext        bool             `json:"autoNext"`
 	SkipLive        bool             `json:"skipLive,omitempty"`
 	LoudnessNorm    bool             `json:"loudnessNorm,omitempty"` // 音量均衡
@@ -111,6 +112,7 @@ func (s settings) equal(other settings) bool {
 		return va == vb
 	}
 	return s.AutoNext == other.AutoNext &&
+		s.JMComicReadMode == other.JMComicReadMode &&
 		s.JMComicURL == other.JMComicURL && s.JMComicShunt == other.JMComicShunt && slices.Equal(s.JMComicRoutes, other.JMComicRoutes) &&
 		s.SkipLive == other.SkipLive &&
 		s.LoudnessNorm == other.LoudnessNorm &&
@@ -201,6 +203,7 @@ func (a *app) loadSettings(file string) {
 	a.jmRoutes = slices.Clone(s.JMComicRoutes)
 	a.jmURL = s.JMComicURL
 	a.jmShunt = s.JMComicShunt
+	a.jmReadMode = jmParseReadMode(s.JMComicReadMode)
 	a.huangguoURL, a.huangguoRoutes = s.HuangguoURL, slices.Clone(s.HuangguoRoutes)
 	a.huangguoSaveDir = strings.TrimSpace(s.HuangguoSaveDir)
 	a.huangguoFFmpegPath = strings.TrimSpace(s.HuangguoFFmpegPath)
@@ -275,28 +278,29 @@ func (a *app) current() settings {
 	}
 	return settings{
 		JMComicRoutes: slices.Clone(a.jmRoutes), JMComicURL: a.jmURL, JMComicShunt: a.jmShunt,
-		AutoNext:       a.autoNext,
-		SkipLive:       a.skipLive,
-		LoudnessNorm:   a.loudnessNorm,
-		Danmaku:        !a.dmOff,
-		DanmakuSpeed:   dm.Speed,
-		DanmakuSize:    dm.Size,
-		DanmakuWeight:  dm.Weight,
-		DanmakuStroke:  dm.Stroke,
-		DanmakuOpacity: dm.Opacity,
-		DanmakuArea:    dm.Area,
-		DanmakuMerge:   dmMerge,
-		DanmakuBlock:   a.dmBlock,
-		Quality:        a.quality,
-		LiveQuality:    a.liveQuality,
-		Volume:         a.volume,
-		PlaybackSpeed:  a.playSpeed(),
-		SpeedStep:      a.playSpeedStep(),
-		Muted:          a.muted,
-		AutoUpdate:     a.upd.auto,
-		Theme:          a.orbit.theme,
-		Mode:           a.mode.String(),
-		HuangguoURL:    a.huangguoURL, HuangguoRoutes: slices.Clone(a.huangguoRoutes), HuangguoSaveDir: strings.TrimSpace(a.huangguoSaveDir),
+		JMComicReadMode: string(a.jmReadingMode()),
+		AutoNext:        a.autoNext,
+		SkipLive:        a.skipLive,
+		LoudnessNorm:    a.loudnessNorm,
+		Danmaku:         !a.dmOff,
+		DanmakuSpeed:    dm.Speed,
+		DanmakuSize:     dm.Size,
+		DanmakuWeight:   dm.Weight,
+		DanmakuStroke:   dm.Stroke,
+		DanmakuOpacity:  dm.Opacity,
+		DanmakuArea:     dm.Area,
+		DanmakuMerge:    dmMerge,
+		DanmakuBlock:    a.dmBlock,
+		Quality:         a.quality,
+		LiveQuality:     a.liveQuality,
+		Volume:          a.volume,
+		PlaybackSpeed:   a.playSpeed(),
+		SpeedStep:       a.playSpeedStep(),
+		Muted:           a.muted,
+		AutoUpdate:      a.upd.auto,
+		Theme:           a.orbit.theme,
+		Mode:            a.mode.String(),
+		HuangguoURL:     a.huangguoURL, HuangguoRoutes: slices.Clone(a.huangguoRoutes), HuangguoSaveDir: strings.TrimSpace(a.huangguoSaveDir),
 		HGDirect:       &hgDirect,
 		HGSignerURL:    strings.TrimSpace(a.hgSignerURL),
 		HGSignerToken:  strings.TrimSpace(a.hgSignerToken),

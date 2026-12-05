@@ -44,21 +44,10 @@ func (a *app) jmView(c *ui.Context) {
 	defer h.covers.sweep()
 	ui.Box(c.Key("jm-root")).Fill().Background(pal.bg).Children(func() {
 		a.topRight(c)
-		ui.Column(c.Key("jm-main")).Fill().Children(func() {
+		a.jmDock(c, h)
+		ui.Column(c.Key("jm-main")).Fill().PaddingStart(contentLeft).Children(func() {
 			ui.Row(c.Key("jm-top")).Height(topBarHeight).Padding(0, 160, 0, brandBarLeft()).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() { a.brandSwitcher(c); ui.Text(c, "漫画阅读").FontSize(14).TextColor(pal.muted) })
-			ui.Row(c.Key("jm-nav")).Padding(8, 24).Gap(8).Wrap().Children(func() {
-				if ui.Button(c.Key("jm-browse"), "漫画列表").Clicked() {
-					a.jmGoRoot(jmBrowse)
-				}
-				if ui.Button(c.Key("jm-favorites"), "漫画收藏").Clicked() {
-					a.jmGoRoot(jmFavorites)
-				}
-				if ui.Button(c.Key("jm-history"), "阅读历史").Clicked() {
-					a.jmGoRoot(jmHistory)
-				}
-				if ui.Button(c.Key("jm-routes"), "线路设置").Clicked() {
-					a.jmShowRoutes()
-				}
+			ui.Row(c.Key("jm-nav")).Padding(4, 24).Gap(8).Wrap().Children(func() {
 				if h.kind == jmDetail || h.kind == jmReader || h.kind == jmRoutes {
 					if ui.Button(c.Key("jm-back"), "返回漫画页面").Clicked() {
 						a.jmBack()
@@ -86,6 +75,12 @@ func (a *app) jmView(c *ui.Context) {
 				return
 			}
 			switch h.kind {
+			case jmOrbit:
+				a.jmOrbitView(c, h)
+			case jmDiscover:
+				a.jmDiscoveryView(c, h)
+			case jmCategories:
+				a.jmCategoriesView(c, h)
 			case jmRoutes:
 				a.jmRoutesView(c, h)
 			case jmDetail:
@@ -121,21 +116,12 @@ func (a *app) jmSearchView(c *ui.Context, h *jmApp) {
 			if jmSelect(c, "jm-scope", "漫画搜索范围", &scope, []jmOption{{"全部范围", "0"}, {"作品", "1"}, {"作者", "2"}, {"标签", "3"}, {"人物", "4"}}) {
 				fmt.Sscan(scope, &h.draft.MainTag)
 			}
-			if jmSelect(c, "jm-category", "漫画分类", &h.draft.Category, []jmOption{{"全部分类", "0"}, {"同人", "doujin"}, {"单本", "single"}, {"短篇", "short"}, {"其他", "another"}, {"韩漫", "hanman"}, {"美漫", "meiman"}, {"Cosplay", "doujin_cosplay"}, {"3D", "3D"}, {"英文站", "english_site"}}) {
+			if jmSelect(c, "jm-category", "漫画分类", &h.draft.Category, jmCategoriesOptions) {
 				h.draft.Subcategory = ""
 			}
-			subs := []jmOption{{"全部子分类", ""}}
-			switch h.draft.Category {
-			case "doujin":
-				subs = append(subs, jmOption{"汉化", "chinese"}, jmOption{"日语", "japanese"}, jmOption{"CG", "CG"})
-			case "single", "short":
-				subs = append(subs, jmOption{"汉化", "chinese"}, jmOption{"日语", "japanese"})
-			case "another":
-				subs = append(subs, jmOption{"其他漫画", "other"}, jmOption{"3D", "3d"}, jmOption{"Cosplay", "cosplay"})
-			}
-			jmSelect(c, "jm-subcategory", "漫画子分类", &h.draft.Subcategory, subs)
-			jmSelect(c, "jm-order", "漫画排序", &h.draft.Order, []jmOption{{"最新更新", "mr"}, {"最多浏览", "mv"}, {"最多图片", "mp"}, {"最多喜欢", "tf"}, {"评分", "tr"}, {"最多评论", "md"}})
-			jmSelect(c, "jm-time", "漫画时间范围", &h.draft.Time, []jmOption{{"全部时间", "a"}, {"今天", "t"}, {"本周", "w"}, {"本月", "m"}})
+			jmSelect(c, "jm-subcategory", "漫画子分类", &h.draft.Subcategory, jmSubcategories(h.draft.Category))
+			jmSelect(c, "jm-order", "漫画排序", &h.draft.Order, jmOrderOptions)
+			jmSelect(c, "jm-time", "漫画时间范围", &h.draft.Time, jmTimeOptions)
 		})
 		ui.Text(c, "选择条件后点击搜索漫画。空搜索词按分类浏览，翻页保留已提交条件。").FontSize(12).TextColor(pal.faint)
 	})
@@ -144,19 +130,21 @@ func (a *app) jmSearchView(c *ui.Context, h *jmApp) {
 // jmListView 绘制分页浏览、收藏和历史的统一卡片入口。
 func (a *app) jmListView(c *ui.Context, h *jmApp) {
 	items := h.list.Items
-	if h.kind == jmBrowse {
-		a.jmSearchView(c, h)
+	if jmListRoot(h.kind) {
+		if h.kind == jmBrowse {
+			a.jmSearchView(c, h)
+		}
 		ui.Row(c.Key("jm-pager")).Padding(6, 24).Gap(12).AlignItems(ui.Center).Children(func() {
 			if ui.Button(c.Key("jm-list-prev"), "上一页").Label("上一页列表").Disabled(h.busy || h.query.Page <= 1).Clicked() {
 				q := h.query
 				q.Page--
-				a.jmLoadList(q)
+				a.jmLoadRoot(h.kind, q)
 			}
 			ui.Text(c, fmt.Sprintf("第 %d 页", max(1, h.query.Page))).FontSize(13).TextColor(pal.text)
 			if ui.Button(c.Key("jm-list-next"), "下一页").Label("下一页列表").Disabled(h.busy || !h.list.HasMore).Clicked() {
 				q := h.query
 				q.Page++
-				a.jmLoadList(q)
+				a.jmLoadRoot(h.kind, q)
 			}
 			if h.list.Total > 0 {
 				ui.Text(c, fmt.Sprintf("共 %d 部", h.list.Total)).FontSize(12).TextColor(pal.muted)
@@ -179,17 +167,7 @@ func (a *app) jmListView(c *ui.Context, h *jmApp) {
 	ui.Scroll(c.Key(fmt.Sprintf("jm-grid-scroll-%d-%d", h.kind, h.list.Number))).Grow(1).Children(func() {
 		ui.Row(c.Key("jm-cards")).Wrap().Padding(12, 24, 28, 24).Gap(18).AlignItems(ui.Start).Children(func() {
 			for _, album := range items {
-				ui.ButtonBase(c.Key("jm-card:"+album.ID)).Column().Width(164).Gap(8).Padding(8).Radius(12).Background(pal.raised).Border(1, pal.hairline).Label("打开漫画 " + album.Title).Children(func() {
-					ui.Box(c.Key("jm-cover")).Width(148).Height(192).Radius(8).Clip().Background(pal.press).Center().Children(func() {
-						if bmp := h.covers.get(album.Cover); bmp != nil {
-							ui.Image(c, bmp).Fill().Fit(ui.Cover)
-						} else {
-							ui.Icon(c, iconGrid).Size(32, 32).TextColor(pal.faint)
-						}
-					})
-					ui.Text(c, album.Title).FontSize(13).FontWeight(600).TextColor(pal.text).SingleLine().MaxWidth(148)
-					ui.Text(c, "JM"+album.ID).FontSize(11).TextColor(pal.faint)
-				}).OnClick(func() { a.jmOpenAlbum(album.ID) })
+				a.jmComicCard(c, h, album, 164, 192)
 			}
 		})
 	})
@@ -247,6 +225,15 @@ func (a *app) jmReaderView(c *ui.Context, h *jmApp) {
 	ui.Column(c.Key("jm-reader")).Grow(1).Gap(8).Children(func() {
 		ui.Text(c, h.album.Title+" · "+h.photo.Title).FontSize(15).FontWeight(600).TextColor(pal.text).Margin(4, 24)
 		ui.Row(c.Key("jm-reader-tools")).Padding(0, 24).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
+			if ui.Button(c.Key("jm-reader-single"), "单页阅读").Background(onOff(a.jmReadingMode() == jmReadSingle, pal.dockActiveBg, pal.raised)).Clicked() {
+				a.jmSetReadMode(jmReadSingle)
+			}
+			if ui.Button(c.Key("jm-reader-continuous"), "连续阅读").Background(onOff(a.jmReadingMode() == jmReadContinuous, pal.dockActiveBg, pal.raised)).Clicked() {
+				a.jmSetReadMode(jmReadContinuous)
+			}
+			if strings.HasPrefix(h.err, "[JM_READER_SETTINGS_WRITE]") && ui.Button(c.Key("jm-reader-save-mode"), "保存阅读模式").Clicked() {
+				a.jmSaveReadMode(h)
+			}
 			if ui.Button(c.Key("jm-chapter-prev"), "上一章").Disabled(h.busy || !jmHasChapter(h, -1)).Clicked() {
 				a.jmStepChapter(-1)
 			}
@@ -271,11 +258,21 @@ func (a *app) jmReaderView(c *ui.Context, h *jmApp) {
 			}
 			a.jmFavoriteButton(c, h)
 		})
+		ui.Row(c.Key("jm-reader-jump")).Padding(0, 24).Gap(8).AlignItems(ui.Center).Children(func() {
+			input := ui.TextInput(c.Key("jm-reader-page-input"), &h.jumpText).Bind(&h.jumpBox).Width(80).Height(30).Placeholder("页码").Label("正文跳转页码")
+			if ui.Button(c.Key("jm-reader-jump-submit"), "跳转页码").Disabled(h.busy || len(h.photo.Images) == 0).Clicked() || input.Submitted() {
+				a.jmSubmitJump()
+			}
+		})
 		if h.busy || h.imageBusy {
 			ui.Text(c, "正在加载正文…").TextColor(pal.muted).Margin(4, 24)
 		}
 		w, _ := c.Size()
-		width := min(float32(960), max(240, w-64)) * h.zoom
+		width := min(float32(960), max(240, w-contentLeft-64)) * h.zoom
+		if a.jmReadingMode() == jmReadContinuous {
+			a.jmContinuousView(c, h, width)
+			return
+		}
 		ui.ScrollBoth(c.Key(fmt.Sprintf("jm-page-scroll-%s-%d", h.chapterID, h.imagePage))).Grow(1).Children(func() {
 			ui.Column(c.Key("jm-image-column")).MinWidth(max(w, width+48)).Padding(8, 24, 32, 24).AlignItems(ui.Center).Children(func() {
 				if h.bitmap != nil {

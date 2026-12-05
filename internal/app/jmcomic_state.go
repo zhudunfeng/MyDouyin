@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -16,51 +17,63 @@ import (
 type jmPageKind uint8
 
 const (
-	jmBrowse    jmPageKind = iota // 分类及搜索分页。
-	jmFavorites                   // 本地收藏。
-	jmHistory                     // 阅读历史。
-	jmDetail                      // 作品详情及目录。
-	jmReader                      // 正文逐页阅读。
-	jmRoutes                      // 访问地址与分流配置。
+	jmBrowse     jmPageKind = iota // 分类及搜索分页。
+	jmFavorites                    // 本地收藏。
+	jmHistory                      // 阅读历史。
+	jmDetail                       // 作品详情及目录。
+	jmReader                       // 正文逐页阅读。
+	jmRoutes                       // 访问地址与分流配置。
+	jmOrbit                        // 中央搜索与环绕封面首页。
+	jmDiscover                     // 最新与热门发现。
+	jmCategories                   // 分类与子分类直达。
 )
 
 // jmApp 是漫画页面状态的唯一主线程所有者。
 type jmApp struct {
-	svc         jmcomic.Service    // 独立漫画服务。
-	library     *jmcomic.Library   // 本地收藏与续读书架。
-	libraryErr  string             // 书架读取错误，损坏文件不自动覆盖。
-	kind        jmPageKind         // 当前页面。
-	root        jmPageKind         // 返回详情前的列表根页面。
-	routeBack   jmPageKind         // 线路页面关闭后恢复的页面。
-	draft       jmcomic.Query      // 未提交的高级搜索条件。
-	query       jmcomic.Query      // 已提交的分页条件。
-	list        jmcomic.Page       // 上次成功的列表结果。
-	loaded      bool               // 是否已启动本次列表加载。
-	album       jmcomic.Album      // 当前作品详情。
-	photo       jmcomic.Photo      // 当前正文及不可变图片参数。
-	chapterID   string             // 当前目标章节编号。
-	imagePage   int                // 当前图片页码，从一开始。
-	bitmap      *ui.Bitmap         // 只保留当前页正文位图。
-	zoom        float32            // 阅读显示宽度倍率。
-	err         string             // 当前可操作的错误。
-	busy        bool               // 目录或详情请求是否在途。
-	imageBusy   bool               // 正文图片是否在途。
-	gen         uint64             // 页面请求代次。
-	imageGen    uint64             // 图片请求代次。
-	cancel      context.CancelFunc // 页面请求取消函数。
-	imageCancel context.CancelFunc // 图片请求取消函数。
-	covers      *images            // 受限的封面图片加载器。
-	searchBox   ui.Handle          // 搜索输入焦点。
-	nameBox     ui.Handle          // 地址名称输入焦点。
-	urlBox      ui.Handle          // 地址内容输入焦点。
-	routes      []jmcomic.Route    // 配置页候选草稿。
-	selected    string             // 配置页选中地址草稿。
-	shunt       int                // 配置页分流草稿。
-	edit        int                // 正在编辑的地址序号，负一表示新增。
-	name        string             // 当前地址名称草稿。
-	url         string             // 当前地址内容草稿。
-	advanced    bool               // 是否展开高级搜索面板。
-	needsReload bool               // 前台加载被中断后，返回时重新请求内容。
+	svc         jmcomic.Service           // 独立漫画服务。
+	library     *jmcomic.Library          // 本地收藏与续读书架。
+	libraryErr  string                    // 书架读取错误，损坏文件不自动覆盖。
+	kind        jmPageKind                // 当前页面。
+	root        jmPageKind                // 返回详情前的列表根页面。
+	routeBack   jmPageKind                // 线路页面关闭后恢复的页面。
+	draft       jmcomic.Query             // 未提交的高级搜索条件。
+	query       jmcomic.Query             // 已提交的分页条件。
+	list        jmcomic.Page              // 上次成功的列表结果。
+	loaded      bool                      // 是否已启动本次列表加载。
+	album       jmcomic.Album             // 当前作品详情。
+	photo       jmcomic.Photo             // 当前正文及不可变图片参数。
+	chapterID   string                    // 当前目标章节编号。
+	imagePage   int                       // 当前图片页码，从一开始。
+	bitmap      *ui.Bitmap                // 只保留当前页正文位图。
+	zoom        float32                   // 阅读显示宽度倍率。
+	err         string                    // 当前可操作的错误。
+	busy        bool                      // 目录或详情请求是否在途。
+	imageBusy   bool                      // 正文图片是否在途。
+	gen         uint64                    // 页面请求代次。
+	imageGen    uint64                    // 图片请求代次。
+	cancel      context.CancelFunc        // 页面请求取消函数。
+	imageCancel context.CancelFunc        // 图片请求取消函数。
+	covers      *images                   // 受限的封面图片加载器。
+	searchBox   ui.Handle                 // 搜索输入焦点。
+	nameBox     ui.Handle                 // 地址名称输入焦点。
+	urlBox      ui.Handle                 // 地址内容输入焦点。
+	routes      []jmcomic.Route           // 配置页候选草稿。
+	selected    string                    // 配置页选中地址草稿。
+	shunt       int                       // 配置页分流草稿。
+	edit        int                       // 正在编辑的地址序号，负一表示新增。
+	name        string                    // 当前地址名称草稿。
+	url         string                    // 当前地址内容草稿。
+	advanced    bool                      // 是否展开高级搜索面板。
+	needsReload bool                      // 前台加载被中断后，返回时重新请求内容。
+	roots       map[jmPageKind]*jmListing // 各浏览根页独立查询与分页快照。
+	orbitOffset int                       // 引力场当前页内的批次起点。
+	orbitHidden bool                      // 引力场是否收起周围封面。
+	orbitNotice string                    // 引力场到达当前来源末尾的提示。
+	discover    int                       // 当前发现频道下标。
+	reader      *jmReaderState            // 连续正文的唯一页缓存与列表状态。
+	readerSlots chan struct{}             // 跨阅读模式共享的正文请求上限。
+	jumpText    string                    // 用户输入的目标正文页码。
+	jumpBox     ui.Handle                 // 阅读页码输入框焦点。
 }
 
 // ensureJM 创建漫画服务和书架，不在未进入漫画时发起网络请求。
@@ -69,7 +82,7 @@ func (a *app) ensureJM() *jmApp {
 		return a.jm
 	}
 	q := jmcomic.Query{Page: 1, Category: "0", Order: "mr", Time: "a"}
-	h := &jmApp{draft: q, query: q, zoom: 1, edit: -1, imagePage: 1}
+	h := &jmApp{kind: jmOrbit, root: jmOrbit, draft: q, query: q, zoom: 1, edit: -1, imagePage: 1, roots: map[jmPageKind]*jmListing{}, readerSlots: make(chan struct{}, 2)}
 	a.jm = h
 	factory := a.newJMService
 	if factory == nil {
@@ -110,6 +123,7 @@ func (a *app) jmStop(h *jmApp) {
 	if h == nil {
 		return
 	}
+	a.jmRememberInterrupted(h)
 	h.gen++
 	h.imageGen++
 	if h.cancel != nil {
@@ -123,6 +137,7 @@ func (a *app) jmStop(h *jmApp) {
 	h.busy = false
 	h.imageBusy = false
 	h.bitmap = nil
+	a.jmClearReader(h)
 }
 
 // jmSuspend 在切换模式或退出时清理前台资源，保留续读位置。
@@ -154,11 +169,15 @@ func (a *app) jmEnsureLoaded() {
 		a.jmReload()
 		return
 	}
-	if h.kind == jmBrowse && !h.loaded && !h.busy {
-		a.jmLoadList(h.query)
+	if jmListRoot(h.kind) && !h.loaded && !h.busy {
+		a.jmLoadRoot(h.kind, h.query)
 	} else if h.kind == jmReader && !h.busy && !h.imageBusy && h.bitmap == nil && h.err == "" {
 		if len(h.photo.Images) > 0 {
-			a.jmLoadImage()
+			if a.jmReadingMode() == jmReadSingle {
+				a.jmLoadImage()
+			} else if h.reader == nil {
+				a.jmStartContinuous(h)
+			}
 		} else if h.chapterID != "" {
 			a.jmOpenPhoto(h.chapterID, h.imagePage)
 		}
@@ -167,39 +186,7 @@ func (a *app) jmEnsureLoaded() {
 
 // jmLoadList 使用条件快照加载指定分页。
 func (a *app) jmLoadList(q jmcomic.Query) {
-	h := a.ensureJM()
-	if h.svc == nil {
-		return
-	}
-	a.jmStop(h)
-	h.kind = jmBrowse
-	h.root = jmBrowse
-	h.loaded = true
-	h.needsReload = false
-	h.busy = true
-	h.err = ""
-	h.query = q
-	gen := h.gen
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	h.cancel = cancel
-	svc := h.svc
-	go func() {
-		defer cancel()
-		p, err := svc.List(ctx, q)
-		a.post(func() {
-			if !a.jmOwn(h, gen) {
-				return
-			}
-			h.busy = false
-			h.cancel = nil
-			if err != nil {
-				h.err = err.Error()
-				log.Printf("JMComic：列表加载失败 %v", err)
-				return
-			}
-			h.list = p
-		})
-	}()
+	a.jmLoadRoot(jmBrowse, q)
 }
 
 // jmOpenAlbum 从卡片或书架打开同一作品详情链路。
@@ -275,7 +262,11 @@ func (a *app) jmOpenPhoto(id string, page int) {
 			}
 			h.photo = photo
 			h.imagePage = min(max(1, page), len(photo.Images))
-			a.jmLoadImage()
+			if a.jmReadingMode() == jmReadContinuous {
+				a.jmStartContinuous(h)
+			} else {
+				a.jmLoadImage()
+			}
 		})
 	}()
 }
@@ -312,10 +303,23 @@ func (a *app) jmLoadImage() {
 	h.imageCancel = cancel
 	go func() {
 		defer cancel()
-		b, err := svc.Image(ctx, im)
+		var b []byte
+		var err error
+		select {
+		case h.readerSlots <- struct{}{}:
+			defer func() { <-h.readerSlots }()
+			b, err = svc.Image(ctx, im)
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = &jmcomic.Error{Code: "JM_REQUEST_TIMEOUT", Message: "正文请求等待超时，请重试。"}
+		}
 		var bitmap *ui.Bitmap
 		if err == nil {
-			bitmap, err = ui.DecodeBitmap(b)
+			if err = ctx.Err(); err == nil {
+				bitmap, err = ui.DecodeBitmap(b)
+			}
 		}
 		a.post(func() {
 			if !a.jmOwn(h, gen) || h.imageGen != imageGen {
@@ -348,7 +352,11 @@ func (a *app) jmStepPage(delta int) {
 		return
 	}
 	h.imagePage = page
-	a.jmLoadImage()
+	if a.jmReadingMode() == jmReadContinuous {
+		a.jmJumpReader(page)
+	} else {
+		a.jmLoadImage()
+	}
 }
 
 // jmStepChapter 查找当前作品目录中的相邻章节。
@@ -406,19 +414,23 @@ func (a *app) jmBack() {
 	default:
 		h.kind = h.root
 	}
+	if jmListRoot(h.kind) {
+		a.jmRestoreRoot(h, h.kind)
+	}
 	a.jmEnsureLoaded()
 }
 
 // jmGoRoot 在浏览、收藏和历史页面之间切换。
 func (a *app) jmGoRoot(kind jmPageKind) {
 	h := a.ensureJM()
-	if h.kind == jmBrowse && h.busy {
-		h.loaded = false
-	}
+	a.jmRememberInterrupted(h)
 	a.jmStop(h)
 	h.kind = kind
 	h.root = kind
 	h.err = ""
+	if jmListRoot(kind) {
+		a.jmRestoreRoot(h, kind)
+	}
 	a.jmEnsureLoaded()
 }
 
@@ -484,6 +496,10 @@ func (a *app) jmApplyRoutes() error {
 	a.jmStop(h)
 	h.covers.clear()
 	h.photo = jmcomic.Photo{} // 配置变化后不能继续使用旧线路的正文会话。
+	h.orbitOffset, h.orbitNotice = 0, ""
+	for _, listing := range h.roots {
+		listing.loaded, listing.err, listing.page = false, "", jmcomic.Page{}
+	}
 	h.needsReload = true
 	a.jmRoutes = slices.Clone(cfg.Routes)
 	a.jmURL = cfg.CurrentURL
@@ -530,13 +546,13 @@ func (a *app) jmReload() {
 		a.jmOpenAlbum(h.album.ID)
 	case jmReader:
 		a.jmOpenPhoto(h.chapterID, h.imagePage)
-	case jmBrowse:
-		a.jmLoadList(h.query)
+	case jmBrowse, jmOrbit, jmDiscover, jmCategories:
+		a.jmLoadRoot(h.kind, h.query)
 	}
 }
 
 // jmInputFocused 防止漫画输入触发全局播放器及模式快捷键。
 func (a *app) jmInputFocused(c *ui.Context) bool {
 	h := a.jm
-	return a.mode == modeJMComic && h != nil && (c.Focused(h.searchBox) || c.Focused(h.nameBox) || c.Focused(h.urlBox))
+	return a.mode == modeJMComic && h != nil && (c.Focused(h.searchBox) || c.Focused(h.nameBox) || c.Focused(h.urlBox) || c.Focused(h.jumpBox))
 }
