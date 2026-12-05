@@ -272,6 +272,11 @@ type app struct {
 	jmURL               string                                        // 漫画当前手动选择的地址。
 	jmShunt             int                                           // 漫画当前分流线路。
 	jmReadMode          jmReadMode                                    // 漫画单页或连续阅读偏好。
+	jmSaveDir           string                                        // 漫画默认下载根目录，空值使用系统下载目录。
+	jmSaveDirDraft      string                                        // 默认漫画下载目录的未提交草稿。
+	jmSaveDirBox        ui.Handle                                     // 漫画下载目录输入焦点。
+	jmSaveDirErr        string                                        // 漫画下载目录配置或保存失败提示。
+	jmDownload          *jmDownloadTask                               // 独立于前台页面的唯一整本下载任务。
 	newJMService        func(jmcomic.Config) (jmcomic.Service, error) // 漫画服务工厂，测试注入离线传输。
 	win                 *mygo.Window
 	mainVideo, pipVideo nativeSurface
@@ -3822,6 +3827,7 @@ func Run() error {
 			stopReleases()
 			a.closeDramaModes()
 			a.jmClose()
+			a.jmShutdownDownload()
 			a.biliClose()
 			a.ytClose()
 			a.rrClose()

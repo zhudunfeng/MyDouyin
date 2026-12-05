@@ -54,6 +54,7 @@ func (a *app) jmView(c *ui.Context) {
 					}
 				}
 			})
+			a.jmDownloadView(c)
 			if h.libraryErr != "" {
 				ui.Text(c, h.libraryErr).TextColor(pal.accent).FontSize(12).Margin(4, 24)
 				if ui.Button(c.Key("jm-library-retry"), "重试读取书架").Margin(0, 24).Clicked() {
@@ -194,6 +195,12 @@ func (a *app) jmDetailView(c *ui.Context, h *jmApp) {
 			ui.Text(c, "JM"+h.album.ID+"  "+strings.Join(h.album.Authors, " / ")).FontSize(13).TextColor(pal.muted)
 			ui.Row(c.Key("jm-detail-actions")).Gap(10).Children(func() {
 				a.jmFavoriteButton(c, h)
+				if ui.Button(c.Key("jm-download-album"), "下载整本").Label("下载整本漫画").Disabled(a.jmDownloadActive() || len(h.album.Chapters) == 0).Clicked() {
+					a.jmStartDownloadAt(h.album, a.jmDownloadDirectory())
+				}
+				if ui.Button(c.Key("jm-download-options"), "下载设置").Label("漫画下载设置").Clicked() {
+					a.jmOpenDownloadSettings()
+				}
 				if h.library != nil {
 					if e, ok := h.library.Entry(h.album.ID); ok && e.Progress.ChapterID != "" {
 						if ui.Button(c.Key("jm-continue"), fmt.Sprintf("继续阅读 · 第%d页", e.Progress.Page)).Label("继续阅读漫画").Clicked() {

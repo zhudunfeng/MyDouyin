@@ -31,6 +31,7 @@ type settings struct {
 	JMComicURL      string           `json:"jmcomicURL,omitempty"`      // 漫画当前访问地址。
 	JMComicShunt    int              `json:"jmcomicShunt,omitempty"`    // 漫画分流线路。
 	JMComicReadMode string           `json:"jmcomicReadMode,omitempty"` // 漫画阅读模式。
+	JMComicSaveDir  string           `json:"jmcomicSaveDir,omitempty"`  // 漫画整本下载的默认根目录。
 	AutoNext        bool             `json:"autoNext"`
 	SkipLive        bool             `json:"skipLive,omitempty"`
 	LoudnessNorm    bool             `json:"loudnessNorm,omitempty"` // 音量均衡
@@ -113,6 +114,7 @@ func (s settings) equal(other settings) bool {
 	}
 	return s.AutoNext == other.AutoNext &&
 		s.JMComicReadMode == other.JMComicReadMode &&
+		s.JMComicSaveDir == other.JMComicSaveDir &&
 		s.JMComicURL == other.JMComicURL && s.JMComicShunt == other.JMComicShunt && slices.Equal(s.JMComicRoutes, other.JMComicRoutes) &&
 		s.SkipLive == other.SkipLive &&
 		s.LoudnessNorm == other.LoudnessNorm &&
@@ -204,6 +206,8 @@ func (a *app) loadSettings(file string) {
 	a.jmURL = s.JMComicURL
 	a.jmShunt = s.JMComicShunt
 	a.jmReadMode = jmParseReadMode(s.JMComicReadMode)
+	a.jmSaveDir = strings.TrimSpace(s.JMComicSaveDir)
+	a.jmSaveDirDraft = a.jmSaveDir
 	a.huangguoURL, a.huangguoRoutes = s.HuangguoURL, slices.Clone(s.HuangguoRoutes)
 	a.huangguoSaveDir = strings.TrimSpace(s.HuangguoSaveDir)
 	a.huangguoFFmpegPath = strings.TrimSpace(s.HuangguoFFmpegPath)
@@ -279,6 +283,7 @@ func (a *app) current() settings {
 	return settings{
 		JMComicRoutes: slices.Clone(a.jmRoutes), JMComicURL: a.jmURL, JMComicShunt: a.jmShunt,
 		JMComicReadMode: string(a.jmReadingMode()),
+		JMComicSaveDir:  strings.TrimSpace(a.jmSaveDir),
 		AutoNext:        a.autoNext,
 		SkipLive:        a.skipLive,
 		LoudnessNorm:    a.loudnessNorm,
@@ -425,9 +430,10 @@ const (
 	settingsAccount
 	settingsUpdate
 	settingsHuangguo // 黄果线路配置页。
+	settingsJMComic  // 漫画整本下载设置页。
 )
 
-var settingsPageNames = [...]string{"播放", "AI 字幕", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新", "黄果短剧"}
+var settingsPageNames = [...]string{"播放", "AI 字幕", "弹幕", "红果短剧", "MyTV", "快捷键", "账号", "更新", "黄果短剧", "JMComic 漫画"}
 
 // openSettings opens the settings on page p rather than the mode's own.
 func (a *app) openSettings(p settingsPage) {
@@ -440,6 +446,9 @@ func (a *app) openSettings(p settingsPage) {
 func (a *app) settingsDialog(c *ui.Context) {
 	if a.settingsOpen && !a.settingsWasOpen {
 		switch a.mode {
+		case modeJMComic:
+			a.settingsPage = settingsJMComic
+			a.jmSaveDirDraft = a.jmSaveDir
 		case modeHuangguo:
 			a.settingsPage = settingsHuangguo
 		case modeHongguo:
@@ -491,6 +500,9 @@ func (a *app) settingsDialog(c *ui.Context) {
 						})
 						if b.Clicked() {
 							a.settingsPage = p
+							if p == settingsJMComic {
+								a.jmSaveDirDraft = a.jmSaveDir
+							}
 							if p != settingsKeys {
 								a.keyRec = nil
 							}
@@ -800,6 +812,8 @@ func (a *app) settingsBody(c *ui.Context) {
 		})
 	case settingsHuangguo:
 		a.huangguoSettings(c, group, row)
+	case settingsJMComic:
+		a.jmDownloadSettings(c)
 	case settingsTV:
 		a.tvSettings(c, group, row)
 	case settingsKeys:
