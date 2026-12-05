@@ -4,6 +4,7 @@ package jptt
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"mime"
@@ -151,17 +152,42 @@ func (g *guardTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 // checkRedirect 对每一跳重新限制 HTTPS 目标和重定向次数。
 func checkRedirect(req *http.Request, via []*http.Request) error {
+	var previous *url.URL
+	crossOrigin := false
+	if len(via) > 0 {
+		previous = via[len(via)-1].URL
+		crossOrigin = req.URL != nil && origin(via[0].URL) != origin(req.URL)
+	}
+	status := 0
+	if req.Response != nil {
+		status = req.Response.StatusCode
+	}
+	// 每跳仅记录地址结构，禁止把 Location、请求头或完整错误写入日志。
+	record := func(code, message string) {
+		log.Printf("[%s] %s：跳数=%d 状态=%d 来源={%s} 目标={%s} 跨初始来源=%t", code, message, len(via), status, redirectURLSummary(previous), redirectURLSummary(req.URL), crossOrigin)
+	}
 	if len(via) >= 5 {
+		record("JPTT_HTTP_REDIRECT_LIMIT", "已拒绝超过次数限制的重定向")
 		return failure("JPTT_HTTP_REDIRECT_LIMIT", "页面重定向次数过多")
 	}
 	if !publicURL(req.URL) {
+		record("JPTT_HTTP_REDIRECT_URL", "已拒绝未通过公开 HTTPS 校验的重定向")
 		return failure("JPTT_HTTP_REDIRECT_URL", "页面重定向地址无效")
 	}
-	if len(via) > 0 && origin(via[0].URL) != origin(req.URL) {
+	if crossOrigin {
 		req.Header.Del("Authorization")
 		req.Header.Del("Cookie")
 	}
+	record("JPTT_HTTP_REDIRECT_FOLLOW", "已允许页面或媒体重定向")
 	return nil
+}
+
+// redirectURLSummary 仅描述地址结构，敏感组成部分只记录存在性并转义文本字段。
+func redirectURLSummary(u *url.URL) string {
+	if u == nil {
+		return "空地址=true"
+	}
+	return fmt.Sprintf("协议=%q 主机=%q 端口=%q 含凭据=%t 含片段=%t 含查询=%t 非层次地址=%t 含不安全字符=%t", u.Scheme, u.Hostname(), u.Port(), u.User != nil, u.Fragment != "" || u.RawFragment != "", u.RawQuery != "" || u.ForceQuery, u.Opaque != "", strings.ContainsAny(u.String(), "\\ \t\r\n\x00\x7f"))
 }
 
 // origin 返回用于会话比较的规范化 HTTPS 来源。
