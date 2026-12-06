@@ -1,6 +1,8 @@
 # Android 与 iOS 手动构建
 
-将 `.github/workflows/mobile-build.yml` 推送到仓库默认分支后，打开 **Actions → Mobile Build → Run workflow**，选择分支和目标。构建结束后，在运行页面的 **Artifacts** 下载 `MyDouyin-mobile-<目标>-<运行编号>`。此工作流仅支持手动触发，不发布到商店、GitHub Releases 或 R2。
+将 `.github/workflows/mobile-build.yml` 推送到仓库默认分支后，打开 **Actions → Mobile Build → Run workflow**，选择分支和目标。构建结束后，在运行页面的 **Artifacts** 下载 `MyDouyin-mobile-<目标>-<运行编号>`。此工作流支持手动触发和 App Build 调用，不发布到商店、GitHub Releases 或 R2。
+
+也可在 **Actions → App Build → Run workflow** 的 `target` 下拉框选择 `android`、`ios-simulator` 或 `ios`。该入口复用本工作流，使用相同签名 Secrets 和制品名称。App Build 的 `all` 仍只构建桌面平台，Mobile Build 的 `all` 构建下表中的两个移动验证目标。
 
 | target | 制品与用途 | 签名要求 |
 | --- | --- | --- |

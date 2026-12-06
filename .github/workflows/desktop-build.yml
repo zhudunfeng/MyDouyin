@@ -1,12 +1,12 @@
-name: Desktop Build
-run-name: 桌面构建 · ${{ inputs.target }} · ${{ github.ref_name }}
+name: App Build
+run-name: 应用构建 · ${{ inputs.target }} · ${{ github.ref_name }}
 
 # 只允许在 Actions 页面或通过 workflow_dispatch API 手动发起构建。
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: 构建目标（all 为全部桌面平台）
+        description: 构建目标（all 为全部桌面平台，ios 为签名真机包）
         required: true
         default: all
         type: choice
@@ -16,6 +16,19 @@ on:
           - darwin-amd64
           - windows-amd64
           - linux-amd64
+          - android
+          - ios-simulator
+          - ios
+      ios-distribution:
+        description: iOS 真机分发方式（仅 target 为 ios 时生效）
+        required: true
+        default: ad-hoc
+        type: choice
+        options:
+          - ad-hoc
+          - development
+          - app-store
+          - enterprise
 
 permissions:
   contents: read
@@ -23,6 +36,8 @@ permissions:
 jobs:
   build:
     name: 构建桌面安装包
+    # 移动目标由下方复用工作流处理，避免运行桌面依赖和打包步骤。
+    if: inputs.target != 'android' && inputs.target != 'ios-simulator' && inputs.target != 'ios'
     # DMG 制作和 macOS 临时签名需要 macOS，其他目标由现有脚本交叉编译。
     runs-on: macos-latest
     timeout-minutes: 90
@@ -119,3 +134,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  mobile:
+    name: 构建移动安装包
+    if: inputs.target == 'android' || inputs.target == 'ios-simulator' || inputs.target == 'ios'
+    # 复用同一提交中的移动构建，签名校验、正式打包和清理由原工作流统一维护。
+    uses: ./.github/workflows/mobile-build.yml
+    with:
+      target: ${{ inputs.target }}
+      ios-distribution: ${{ inputs.ios-distribution }}
+    secrets: inherit

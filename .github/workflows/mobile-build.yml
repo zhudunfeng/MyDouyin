@@ -1,7 +1,7 @@
 name: Mobile Build
 run-name: 移动端构建 · ${{ inputs.target }} · ${{ github.ref_name }}
 
-# 默认构建可供验证的 Android 与 iOS 模拟器制品；真机 IPA 必须显式选择。
+# 默认构建可供验证的 Android 与 iOS 模拟器制品；也供 App Build 复用。
 on:
   workflow_dispatch:
     inputs:
@@ -25,6 +25,19 @@ on:
           - development
           - app-store
           - enterprise
+
+  workflow_call:
+    inputs:
+      target:
+        description: 移动构建目标（all、android、ios-simulator 或 ios）
+        required: true
+        type: string
+      ios-distribution:
+        description: 真机 IPA 的分发方式（需匹配描述文件）
+        required: false
+        default: ad-hoc
+        type: string
+    # 同仓库调用方通过 secrets: inherit 传入既有 Android/iOS 签名 Secrets。
 
 permissions:
   contents: read
