@@ -195,10 +195,26 @@ func (a *app) jmOpenAlbum(id string) {
 	if h.svc == nil {
 		return
 	}
+	// 同编号列表封面是已展示的作品摘要，详情缺图时不能丢失或串到另一作品。
+	summary := jmcomic.Album{ID: id}
+	if h.album.ID == id {
+		summary = h.album
+	}
+	if h.library != nil {
+		if entry, ok := h.library.Entry(id); ok {
+			summary = entry.Album
+		}
+	}
+	for _, item := range h.list.Items {
+		if item.ID == id && item.Cover != "" {
+			summary = item
+			break
+		}
+	}
 	a.jmStop(h)
 	h.kind = jmDetail
 	h.needsReload = false
-	h.album = jmcomic.Album{ID: id}
+	h.album = summary
 	h.err = ""
 	h.busy = true
 	gen := h.gen
@@ -219,7 +235,17 @@ func (a *app) jmOpenAlbum(id string) {
 				log.Printf("JMComic：详情加载失败 %v", err)
 				return
 			}
+			if album.Cover == "" {
+				album.Cover = summary.Cover
+			}
 			h.album = album
+			if h.library != nil {
+				// 只更新已有作品资料，不能因刷新封面改变收藏状态和最后阅读时间。
+				if err := h.library.UpdateAlbum(album); err != nil {
+					h.err = err.Error()
+					log.Printf("JMComic：作品 %s 书架资料更新失败 %v", album.ID, err)
+				}
+			}
 		})
 	}()
 }

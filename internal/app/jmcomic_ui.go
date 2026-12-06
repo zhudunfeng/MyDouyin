@@ -193,8 +193,19 @@ func (a *app) jmDetailView(c *ui.Context, h *jmApp) {
 	}
 	ui.Scroll(c.Key("jm-detail-scroll")).Grow(1).Children(func() {
 		ui.Column(c.Key("jm-detail")).Padding(16, 24, 32, 24).Gap(14).Children(func() {
-			ui.Text(c, h.album.Title).FontSize(24).FontWeight(700).TextColor(pal.text)
-			ui.Text(c, "JM"+h.album.ID+"  "+strings.Join(h.album.Authors, " / ")).FontSize(13).TextColor(pal.muted)
+			ui.Row(c.Key("jm-detail-header")).Gap(18).AlignItems(ui.Start).Children(func() {
+				ui.Box(c.Key("jm-detail-cover")).Width(144).Height(192).Radius(8).Clip().Background(pal.press).Center().Children(func() {
+					if bmp := h.covers.get(h.album.Cover); bmp != nil {
+						ui.Image(c, bmp).Fill().Fit(ui.Cover).Label("漫画封面")
+					} else {
+						ui.Icon(c, iconGrid).Size(30, 30).TextColor(pal.faint)
+					}
+				})
+				ui.Column(c.Key("jm-detail-summary")).Grow(1).Shrink(1).MinWidth(0).Gap(10).Children(func() {
+					ui.Text(c, h.album.Title).FontSize(24).FontWeight(700).TextColor(pal.text)
+					ui.Text(c, "JM"+h.album.ID+"  "+strings.Join(h.album.Authors, " / ")).FontSize(13).TextColor(pal.muted)
+				})
+			})
 			ui.Row(c.Key("jm-detail-actions")).Gap(10).Children(func() {
 				a.jmFavoriteButton(c, h)
 				if ui.Button(c.Key("jm-download-album"), "下载整本").Label("下载整本漫画").Disabled(a.jmDownloadActive() || len(h.album.Chapters) == 0).Clicked() {
@@ -229,66 +240,75 @@ func (a *app) jmDetailView(c *ui.Context, h *jmApp) {
 	})
 }
 
-// jmReaderView 以适宽单页显示原始清晰度正文，并提供页与章节操作。
+// jmReaderView 以正文和右侧竖向工具栏展示漫画阅读页。
 func (a *app) jmReaderView(c *ui.Context, h *jmApp) {
 	ui.Column(c.Key("jm-reader")).Grow(1).Gap(8).Children(func() {
 		ui.Text(c, h.album.Title+" · "+h.photo.Title).FontSize(15).FontWeight(600).TextColor(pal.text).Margin(4, 24)
-		ui.Row(c.Key("jm-reader-tools")).Padding(0, 24).Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			if ui.Button(c.Key("jm-reader-single"), "单页阅读").Background(onOff(a.jmReadingMode() == jmReadSingle, pal.dockActiveBg, pal.raised)).Clicked() {
-				a.jmSetReadMode(jmReadSingle)
-			}
-			if ui.Button(c.Key("jm-reader-continuous"), "连续阅读").Background(onOff(a.jmReadingMode() == jmReadContinuous, pal.dockActiveBg, pal.raised)).Clicked() {
-				a.jmSetReadMode(jmReadContinuous)
-			}
-			if strings.HasPrefix(h.err, "[JM_READER_SETTINGS_WRITE]") && ui.Button(c.Key("jm-reader-save-mode"), "保存阅读模式").Clicked() {
-				a.jmSaveReadMode(h)
-			}
-			if ui.Button(c.Key("jm-chapter-prev"), "上一章").Disabled(h.busy || !jmHasChapter(h, -1)).Clicked() {
-				a.jmStepChapter(-1)
-			}
-			if ui.Button(c.Key("jm-page-prev"), "上一页").Label("上一页正文").Disabled(h.busy || h.imagePage <= 1).Clicked() {
-				a.jmStepPage(-1)
-			}
-			ui.Text(c, fmt.Sprintf("第 %d / %d 页", h.imagePage, len(h.photo.Images))).FontSize(13).TextColor(pal.text)
-			if ui.Button(c.Key("jm-page-next"), "下一页").Label("下一页正文").Disabled(h.busy || h.imagePage >= len(h.photo.Images)).Clicked() {
-				a.jmStepPage(1)
-			}
-			if ui.Button(c.Key("jm-chapter-next"), "下一章").Disabled(h.busy || !jmHasChapter(h, 1)).Clicked() {
-				a.jmStepChapter(1)
-			}
-			if ui.Button(c.Key("jm-zoom-out"), "缩小").Label("缩小正文").Clicked() {
-				h.zoom = max(0.5, h.zoom-0.2)
-			}
-			if ui.Button(c.Key("jm-zoom-fit"), "适宽").Label("适宽阅读").Clicked() {
-				h.zoom = 1
-			}
-			if ui.Button(c.Key("jm-zoom-in"), "放大").Label("放大正文").Clicked() {
-				h.zoom = min(2, h.zoom+0.2)
-			}
-			a.jmFavoriteButton(c, h)
-		})
-		ui.Row(c.Key("jm-reader-jump")).Padding(0, 24).Gap(8).AlignItems(ui.Center).Children(func() {
-			input := ui.TextInput(c.Key("jm-reader-page-input"), &h.jumpText).Bind(&h.jumpBox).Width(80).Height(30).Placeholder("页码").Label("正文跳转页码")
-			if ui.Button(c.Key("jm-reader-jump-submit"), "跳转页码").Disabled(h.busy || len(h.photo.Images) == 0).Clicked() || input.Submitted() {
-				a.jmSubmitJump()
-			}
-		})
-		if h.busy || h.imageBusy {
-			ui.Text(c, "正在加载正文…").TextColor(pal.muted).Margin(4, 24)
-		}
 		w, _ := c.Size()
-		width := min(float32(960), max(240, w-contentInset(c)-48)) * h.zoom
-		if a.jmReadingMode() == jmReadContinuous {
-			a.jmContinuousView(c, h, width)
-			return
-		}
-		ui.ScrollBoth(c.Key(fmt.Sprintf("jm-page-scroll-%s-%d", h.chapterID, h.imagePage))).Grow(1).Children(func() {
-			ui.Column(c.Key("jm-image-column")).MinWidth(max(w, width+48)).Padding(8, 24, 32, 24).AlignItems(ui.Center).Children(func() {
-				if h.bitmap != nil {
-					iw, ih := h.bitmap.Size()
-					height := width * float32(ih) / float32(max(1, iw))
-					ui.Image(c, h.bitmap).Size(width, height).Fit(ui.Contain).Label("漫画正文")
+		const toolbarWidth float32 = 156
+		// 两列共享可用宽度，正文缩放只影响滚动内容，不挤压右侧操作栏。
+		viewportWidth := max(1, w-contentInset(c)-48-toolbarWidth-12)
+		contentWidth := min(float32(960), max(1, viewportWidth-48)) * h.zoom
+		ui.Row(c.Key("jm-reader-layout")).Grow(1).MinWidth(0).MinHeight(0).Gap(12).Padding(0, 24).AlignItems(ui.Stretch).Children(func() {
+			ui.Column(c.Key("jm-reader-content")).Grow(1).Shrink(1).MinWidth(0).MinHeight(0).Gap(8).Children(func() {
+				if h.busy || h.imageBusy {
+					ui.Text(c, "正在加载正文…").TextColor(pal.muted).Margin(4, 0)
 				}
+				if a.jmReadingMode() == jmReadContinuous {
+					a.jmContinuousView(c, h, contentWidth, viewportWidth)
+					return
+				}
+				ui.ScrollBoth(c.Key(fmt.Sprintf("jm-page-scroll-%s-%d", h.chapterID, h.imagePage))).Grow(1).Children(func() {
+					ui.Column(c.Key("jm-image-column")).MinWidth(max(viewportWidth, contentWidth+48)).Padding(8, 24, 32, 24).AlignItems(ui.Center).Children(func() {
+						if h.bitmap != nil {
+							iw, ih := h.bitmap.Size()
+							height := contentWidth * float32(ih) / float32(max(1, iw))
+							ui.Image(c, h.bitmap).Size(contentWidth, height).Fit(ui.Contain).Label("漫画正文")
+						}
+					})
+				})
+			})
+			ui.Scroll(c.Key("jm-reader-sidebar")).Width(toolbarWidth).Shrink(0).MinHeight(0).Padding(0, 0, 24, 0).Children(func() {
+				ui.Column(c.Key("jm-reader-tools")).Width(toolbarWidth).Gap(8).AlignItems(ui.Stretch).Children(func() {
+					if ui.Button(c.Key("jm-reader-single"), "单页阅读").Width(toolbarWidth).Background(onOff(a.jmReadingMode() == jmReadSingle, pal.dockActiveBg, pal.raised)).Clicked() {
+						a.jmSetReadMode(jmReadSingle)
+					}
+					if ui.Button(c.Key("jm-reader-continuous"), "连续阅读").Width(toolbarWidth).Background(onOff(a.jmReadingMode() == jmReadContinuous, pal.dockActiveBg, pal.raised)).Clicked() {
+						a.jmSetReadMode(jmReadContinuous)
+					}
+					if strings.HasPrefix(h.err, "[JM_READER_SETTINGS_WRITE]") && ui.Button(c.Key("jm-reader-save-mode"), "保存阅读模式").Width(toolbarWidth).Clicked() {
+						a.jmSaveReadMode(h)
+					}
+					if ui.Button(c.Key("jm-chapter-prev"), "上一章").Width(toolbarWidth).Disabled(h.busy || !jmHasChapter(h, -1)).Clicked() {
+						a.jmStepChapter(-1)
+					}
+					if ui.Button(c.Key("jm-page-prev"), "上一页").Width(toolbarWidth).Label("上一页正文").Disabled(h.busy || h.imagePage <= 1).Clicked() {
+						a.jmStepPage(-1)
+					}
+					ui.Text(c, fmt.Sprintf("第 %d / %d 页", h.imagePage, len(h.photo.Images))).FontSize(13).TextColor(pal.text).TextAlign(ui.Center).MaxLines(2)
+					if ui.Button(c.Key("jm-page-next"), "下一页").Width(toolbarWidth).Label("下一页正文").Disabled(h.busy || h.imagePage >= len(h.photo.Images)).Clicked() {
+						a.jmStepPage(1)
+					}
+					if ui.Button(c.Key("jm-chapter-next"), "下一章").Width(toolbarWidth).Disabled(h.busy || !jmHasChapter(h, 1)).Clicked() {
+						a.jmStepChapter(1)
+					}
+					if ui.Button(c.Key("jm-zoom-out"), "缩小").Width(toolbarWidth).Label("缩小正文").Clicked() {
+						h.zoom = max(0.5, h.zoom-0.2)
+					}
+					if ui.Button(c.Key("jm-zoom-fit"), "适宽").Width(toolbarWidth).Label("适宽阅读").Clicked() {
+						h.zoom = 1
+					}
+					if ui.Button(c.Key("jm-zoom-in"), "放大").Width(toolbarWidth).Label("放大正文").Clicked() {
+						h.zoom = min(2, h.zoom+0.2)
+					}
+					a.jmFavoriteButton(c, h)
+					ui.Column(c.Key("jm-reader-jump")).Gap(8).AlignItems(ui.Stretch).Children(func() {
+						input := ui.TextInput(c.Key("jm-reader-page-input"), &h.jumpText).Bind(&h.jumpBox).Width(toolbarWidth).Height(30).Placeholder("页码").Label("正文跳转页码")
+						if ui.Button(c.Key("jm-reader-jump-submit"), "跳转页码").Width(toolbarWidth).Disabled(h.busy || len(h.photo.Images) == 0).Clicked() || input.Submitted() {
+							a.jmSubmitJump()
+						}
+					})
+				})
 			})
 		})
 	})
