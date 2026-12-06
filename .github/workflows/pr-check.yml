@@ -90,7 +90,9 @@ jobs:
                   path = path.strip()
                   if not path:
                       continue
-                  if path.startswith("build.noindex/") or path.endswith((".exe", ".dmg", ".apk", ".deb", ".rpm", ".delta")):
+                  # 移动安装包及 Xcode/模拟器应用目录与桌面制品一样不进入源码 PR。
+                  artifact_directory = any(part.endswith((".app", ".xcarchive")) for part in pathlib.PurePosixPath(path).parts)
+                  if path.startswith("build.noindex/") or artifact_directory or path.endswith((".exe", ".dmg", ".apk", ".aab", ".ipa", ".deb", ".rpm", ".delta")):
                       errors.append(f"禁止提交构建产物或二进制包：`{path}`")
 
           if errors:

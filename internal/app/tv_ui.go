@@ -40,7 +40,7 @@ func (a *app) tvView(c *ui.Context) {
 		a.topRight(c)
 		ui.Column(c.Key("tv-shell")).Fill().Children(func() {
 			a.tvTopBar(c, t)
-			ui.Column(c.Key("tv-main-body")).Grow(1).MinHeight(0).PaddingStart(contentLeft).Children(func() {
+			ui.Column(c.Key("tv-main-body")).Grow(1).MinHeight(0).PaddingStart(contentInset(c)).Children(func() {
 				if top := t.top(); top != nil {
 					if top.kind == tvPageSearch {
 						a.tvSearchView(c, t, top.search)
@@ -93,7 +93,7 @@ func (a *app) tvCompanionDialogOverlay(c *ui.Context, t *tvApp) {
 	d := top.d
 	_, winH := c.Size()
 	open := true
-	ui.DialogBase(c.Key("tv-comp-dlg"), &open, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("tv-comp-dlg"), &open, false, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.48))
 		panel.Width(380).MaxHeight(winH-80).Padding(20, 22).Gap(12).Radius(18).AlignItems(ui.Stretch).
 			Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 18, 44, -10, pal.cardShadow).Label("网盘扫码登录")
@@ -252,6 +252,9 @@ func (a *app) tvCompanionDialogNode(c *ui.Context, dlg *tvCompDialog, n *tvbox.C
 }
 
 func (a *app) tvDock(c *ui.Context, t *tvApp, winH float32) {
+	if compactUI(c) {
+		return
+	}
 	items := []struct {
 		key   string
 		icon  *ui.SVG
@@ -304,6 +307,9 @@ func (a *app) tvDock(c *ui.Context, t *tvApp, winH float32) {
 }
 
 func (a *app) tvTopBar(c *ui.Context, t *tvApp) {
+	if a.mobileTopBar(c) {
+		return
+	}
 	ui.Row(c.Key("tv-topbar")).Height(topBarHeight).Padding(0, 8, 0, brandBarLeft()).Gap(4).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.topLeft(c, "tv-top-left", func() {
 			if top := t.top(); top != nil {
@@ -1458,7 +1464,7 @@ func (a *app) tvBreadcrumb(c *ui.Context, t *tvApp, lib tvbox.RemoteLibrary, ins
 // tvRemoteDialog is 添加网盘: OpenList (AList) or WebDAV, its address and login.
 func (a *app) tvRemoteDialog(c *ui.Context, t *tvApp) {
 	_, winH := c.Size()
-	ui.DialogBase(c.Key("tv-remote-dlg"), &t.remoteDialogOpen, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("tv-remote-dlg"), &t.remoteDialogOpen, false, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.45))
 		panel.Width(480).MaxHeight(winH-80).Padding(20, 22).Gap(12).Radius(18).AlignItems(ui.Stretch).
 			Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 18, 44, -10, pal.cardShadow).Label("添加网盘")
@@ -1819,7 +1825,7 @@ func (a *app) tvLiveView(c *ui.Context, t *tvApp) {
 		tvField(c, "tv-live-filter", &t.liveFilter, &t.liveFilterBx, "筛选频道").Width(180).Shrink(0)
 	})
 	chs := t.liveChannels()
-	cols := max(2, min(6, int((winW-contentLeft-inset*2-barGutter+12)/(220+12))))
+	cols := max(1, min(6, int((winW-contentInset(c)-inset*2-barGutter+12)/(220+12))))
 	nRows := (len(chs) + cols - 1) / cols
 	t.liveList.KeepOffset = true
 	ui.List(c.Key(fmt.Sprintf("tv-live-grid:%d:%d", t.liveSrc, t.liveGroupIdx)), &t.liveList, nRows, func(row int) {
@@ -2016,7 +2022,7 @@ func (a *app) tvSubDialog(c *ui.Context) {
 
 func (a *app) tvSubsPanel(c *ui.Context, t *tvApp) {
 	_, winH := c.Size()
-	ui.DialogBase(c.Key("tv-subs"), &t.subDialogOpen, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("tv-subs"), &t.subDialogOpen, false, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.45))
 		panel.Width(560).MaxHeight(winH-80).Padding(20, 22).Gap(14).Radius(18).AlignItems(ui.Stretch).
 			Background(pal.popover).Border(1, pal.popoverBd).Shadow(0, 18, 44, -10, pal.cardShadow).Label("片源管理")

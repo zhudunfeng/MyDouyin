@@ -268,6 +268,7 @@ func (h *stageHUD) want(s *slot, now time.Time, px, py float32, over, pinned boo
 
 // app is read and changed on the main thread: by the view, and by goroutines through post.
 type app struct {
+	mobileMenuOpen      bool                                          // 手机触摸导航抽屉是否打开。
 	jm                  *jmApp                                        // 漫画页面及阅读状态的独立所有者。
 	jmRoutes            []jmcomic.Route                               // 漫画可配置候选地址。
 	jmURL               string                                        // 漫画当前手动选择的地址。
@@ -1300,6 +1301,11 @@ func (a *app) sendBullet(s *slot) {
 // setPip opens 小窗, which plays the current video over other windows, or
 // closes it; the main window shows the video's cover meanwhile.
 func (a *app) setPip(on bool) {
+	if mobilePlatform && on {
+		a.toast = "[MOBILE_UI_001] 当前移动宿主暂不支持系统小窗播放"
+		log.Print(a.toast)
+		return
+	}
 	if on == a.pipOn {
 		return
 	}
@@ -2037,6 +2043,10 @@ func (a *app) moreComments(sh *sheet) {
 // escape leaves a chat for the inbox, closes what is open beside the page,
 // or else the page on top.
 func (a *app) escape() {
+	if a.mobileMenuOpen {
+		a.mobileMenuOpen = false
+		return
+	}
 	if a.hubUI.open {
 		a.hubUI.open = false
 		return
@@ -3731,7 +3741,7 @@ func Run() error {
 	// renew the device's signing keys, which Douyin then holds the other's
 	// writes against, answering 用户未登录 and ending the session (2026-11-17,
 	// a login lost after test builds ran beside the installed app).
-	if !mygo.App.RequestSingleInstanceLock() {
+	if !mobilePlatform && !mygo.App.RequestSingleInstanceLock() {
 		log.Println("douyin: already running")
 		return nil
 	}
@@ -3822,6 +3832,10 @@ func Run() error {
 			BackgroundColor:      onOff(a.orbit.theme == "dark" || a.orbit.theme == "" && mygo.Theme.IsDark(), darkPal.bgHex, lightPal.bgHex),
 			Content:              ui.View(a.view),
 		})
+		if err := bindMobileMedia(a.win); err != nil {
+			log.Printf("移动媒体初始化失败：%v", err)
+			a.toast = err.Error()
+		}
 		// loadSettings ran before the window, when applyThemeSource could not
 		// reach the native parts: without this, Windows' caption buttons are
 		// drawn for the system's appearance, black on a dark page (#57, #59).
@@ -3830,7 +3844,7 @@ func Run() error {
 		mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.quitting = true })
 		a.applyBossKey()
 		a.win.OnClose(func(e *mygo.CloseEvent) {
-			if a.keepInTray() {
+			if !mobilePlatform && a.keepInTray() {
 				e.PreventDefault()
 				a.hideToTray()
 			}
@@ -3908,7 +3922,9 @@ func Run() error {
 			a.hgOpenReleaseNotice(launchNotice)
 		}
 		a.resumeLaunch(os.Args[1:])
-		a.watchUpdates()
+		if !mobilePlatform {
+			a.watchUpdates()
+		}
 		if f := stallFile(); f != "" {
 			go watchMainThread(context.Background(), func(fn func()) { go mygo.RunOnMain(fn) }, f, mainStallAfter)
 		}

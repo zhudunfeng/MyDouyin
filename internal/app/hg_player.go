@@ -1657,14 +1657,14 @@ func (a *app) hgPlayerView(c *ui.Context, h *hgApp, p *hgPage) {
 		hp.drawerInit = true
 	}
 
-	row := ui.Row(c.Key("hg-player-row")).Grow(1).AlignItems(ui.Stretch)
-	if !a.theater {
+	row := ui.Row(c.Key("hg-player-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
+	if !a.theater && !compactUI(c) {
 		row.Padding(0, 16, 16, 0).Gap(16)
 	}
 	row.Children(func() {
 		a.hgStage(c, h, hp)
 		if hp.drawerOpen {
-			if a.theater {
+			if a.theater || compactUI(c) {
 				a.theaterSide(c, "hg-theater-drawer", hgDrawerWidth, func() { a.hgEpisodeDrawer(c, h, hp) })
 			} else {
 				a.hgEpisodeDrawer(c, h, hp)

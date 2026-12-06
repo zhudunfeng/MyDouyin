@@ -1040,9 +1040,12 @@ func (a *app) openYTStreamNativeImmediate(ctx context.Context, rawURL string, op
 	if opts.SABR != nil {
 		w, h = opts.SABR.Video.Width, opts.SABR.Video.Height
 	}
+	player := &streamPlayer{live: live, native: true, width: w, height: h}
+	// YouTube 的立即展示入口同样挂载手机视图，不能落回桌面 Layer/像素路径。
+	player.mobile, _ = any(live).(mobileVideo)
 	return players{
 		live: live,
-		vp:   &streamPlayer{live: live, native: true, width: w, height: h},
+		vp:   player,
 	}, nil
 }
 
@@ -1412,8 +1415,8 @@ func (a *app) ytPlayerView(c *ui.Context, y *ytApp, p *ytPage) {
 		yp.drawerInit, yp.drawerFor = true, a.theater
 	}
 
-	if a.theater {
-		ui.Row(c.Key("yt-player-row")).Grow(1).AlignItems(ui.Stretch).Children(func() {
+	if a.theater || compactUI(c) {
+		ui.Row(c.Key("yt-player-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.ytStage(c, y, yp)
 			if yp.drawerOpen {
 				a.theaterSide(c, "yt-theater-drawer", sideW(winW), func() { a.ytDrawer(c, y, yp, sideW(winW)) })
@@ -1440,7 +1443,7 @@ func (a *app) ytStage(c *ui.Context, y *ytApp, yp *ytPlayer) {
 	if a.theater && !yp.drawerOpen {
 		radius = 0
 	}
-	box := ui.Box(c.Key("yt-stage")).Grow(1).MinHeight(280).Radius(radius).Clip().Background(ui.RGB(0, 0, 0))
+	box := ui.Box(c.Key("yt-stage")).Grow(1).MinHeight(playerMinHeight(c, 280)).Radius(radius).Clip().Background(ui.RGB(0, 0, 0))
 	if nativePlayer(yp.pl.vp) {
 		box.Background(ui.Color{})
 	}

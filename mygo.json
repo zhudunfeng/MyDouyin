@@ -3,6 +3,21 @@
   "identifier": "dev.margbug.mydouyin",
   "version": "0.2.82",
   "out": "build.noindex",
+  "android": {
+    "minSdk": 26,
+    "abis": ["arm64-v8a", "armeabi-v7a", "x86_64"]
+  },
+  "ios": {
+    "minimumSystemVersion": "17.0",
+    "orientations": ["portrait", "landscape"],
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true,
+        "NSAllowsArbitraryLoadsForMedia": true
+      },
+      "NSLocalNetworkUsageDescription": "用于连接您选择的局域网媒体服务，并与电视配对、同步观看记录和投送播放。"
+    }
+  },
   "updates": {
     "publicKey": "B7L0fiMl3NgA3GUVbRP8BQpLcQ2dQRgQYgwPjEd2164=",
     "url": "https://dl.imclawd.tech/mydouyin",

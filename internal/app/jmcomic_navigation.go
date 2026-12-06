@@ -137,6 +137,9 @@ func (a *app) jmCycleOrbit() {
 
 // jmDock 提供与红果一致的浮动导航，保留原有列表、书架和线路入口。
 func (a *app) jmDock(c *ui.Context, h *jmApp) {
+	if compactUI(c) {
+		return
+	}
 	_, winH := c.Size()
 	type item struct {
 		label string     // 中文入口名。
@@ -205,7 +208,7 @@ func (a *app) jmOrbitView(c *ui.Context, h *jmApp) {
 	if w < 900 || height < 650 {
 		ui.Scroll(c.Key("jm-orbit-small")).Grow(1).Children(func() {
 			ui.Column(c).Padding(20, 24).Gap(20).AlignItems(ui.Center).Children(func() {
-				a.jmOrbitSearch(c, h, min(480, w-contentLeft-64))
+				a.jmOrbitSearch(c, h, min(480, w-contentInset(c)-48))
 				if !h.orbitHidden {
 					ui.Row(c).Wrap().Gap(12).Children(func() {
 						for _, album := range items {

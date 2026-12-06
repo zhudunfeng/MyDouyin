@@ -51,7 +51,7 @@ func (a *app) biliView(c *ui.Context) {
 		a.topRight(c)
 		ui.Column(c.Key("bili-shell")).Fill().Children(func() {
 			a.biliTopBar(c, b)
-			ui.Column(c.Key("bili-main-body")).Grow(1).MinHeight(0).PaddingStart(contentLeft).Children(func() {
+			ui.Column(c.Key("bili-main-body")).Grow(1).MinHeight(0).PaddingStart(contentInset(c)).Children(func() {
 				if top := b.top(); top != nil {
 					switch top.kind {
 					case biliPageSearch:
@@ -89,6 +89,9 @@ func (a *app) biliView(c *ui.Context) {
 // biliDock mirrors MyDouyin / MyHongguo's floating glass left dock for MyBili's
 // primary roots (首页 / 动态 / 热门 / 排行榜 / 番剧 / 直播 / 我的).
 func (a *app) biliDock(c *ui.Context, b *biliApp, winH float32) {
+	if compactUI(c) {
+		return
+	}
 	type biliDockItem struct {
 		key   string
 		icon  *ui.SVG
@@ -159,6 +162,9 @@ func (a *app) biliDock(c *ui.Context, b *biliApp, winH float32) {
 // switcher or back+title on the left, centered Bilibili search bar in the
 // middle, DragWindow on empty space, and shared topRight controls on the right.
 func (a *app) biliTopBar(c *ui.Context, b *biliApp) {
+	if a.mobileTopBar(c) {
+		return
+	}
 	ui.Row(c.Key("bili-topbar")).Height(topBarHeight).Padding(0, 8, 0, brandBarLeft()).Gap(4).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.topLeft(c, "bili-top-left", func() {
 			if top := b.top(); top != nil {
@@ -812,10 +818,10 @@ func (a *app) biliVideoGrid(c *ui.Context, b *biliApp, key string, l *biliVideoL
 	}
 	w, _ := c.Size()
 	inset := biliPageInset(w)
-	inner := max(480, w-contentLeft-inset*2-barGutter)
+	inner := max(180, w-contentInset(c)-inset*2-barGutter)
 	// Cards no narrower than biliCardMinW, as bilibili.com's: three across
 	// a 1280 window, four on a wide one.
-	cols := max(2, min(5, int((inner+biliCardGap)/(biliCardMinW+biliCardGap))))
+	cols := max(1, min(5, int((inner+biliCardGap)/(biliCardMinW+biliCardGap))))
 	nCardRows := 0
 	if len(l.items) > 0 {
 		nCardRows = (len(l.items) + cols - 1) / cols

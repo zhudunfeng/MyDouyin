@@ -286,7 +286,7 @@ func (a *app) biliLoginDialog(c *ui.Context) {
 	if a.mode != modeBili || b == nil || !b.loginOpen {
 		return
 	}
-	dlg := ui.DialogBase(c.Key("bili-login"), &b.loginOpen, func(back, panel ui.Element) {
+	dlg := adaptiveDialog(c.Key("bili-login"), &b.loginOpen, true, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.56))
 		panel.Width(356).Padding(22, 24).Gap(14).Radius(18).
 			AlignItems(ui.Center).Background(pal.popover).Border(1, pal.popoverBd).
@@ -369,7 +369,7 @@ func (a *app) biliAccountDialog(c *ui.Context) {
 		return
 	}
 	acc := b.account
-	ui.DialogBase(c.Key("bili-acc"), &b.accountOpen, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("bili-acc"), &b.accountOpen, true, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.45))
 		panel.Width(320).Padding(20, 22).Gap(14).Radius(16).
 			AlignItems(ui.Stretch).Background(pal.popover).Border(1, pal.popoverBd).

@@ -1552,8 +1552,8 @@ func (a *app) rrPlayerView(c *ui.Context, r *rrApp, pg *rrPage) {
 		rp.drawerInit = true
 	}
 
-	if a.theater {
-		ui.Row(c.Key("rr-player-row")).Grow(1).AlignItems(ui.Stretch).Children(func() {
+	if a.theater || compactUI(c) {
+		ui.Row(c.Key("rr-player-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.rrStage(c, r, rp, false)
 			if rp.drawerOpen {
 				a.theaterSide(c, "rr-theater-drawer", sideW(winW), func() { a.rrDrawer(c, r, rp, sideW(winW)) })
@@ -1790,7 +1790,7 @@ func (a *app) rrStage(c *ui.Context, r *rrApp, rp *rrPlayer, attachFooter bool) 
 	if a.theater && !rp.drawerOpen {
 		radius = 0
 	}
-	box := ui.Box(c.Key("rr-stage")).Grow(1).MinHeight(240).Clip().Background(ui.RGB(0, 0, 0))
+	box := ui.Box(c.Key("rr-stage")).Grow(1).MinHeight(playerMinHeight(c, 240)).Clip().Background(ui.RGB(0, 0, 0))
 	if attachFooter && !a.theater {
 		box.Radius(8, 8, 0, 0)
 	} else {

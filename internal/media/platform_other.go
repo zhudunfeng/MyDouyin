@@ -1,4 +1,4 @@
-//go:build android || (!darwin && !windows && !linux)
+//go:build !android && !ios && !darwin && !windows && !linux
 
 package media
 

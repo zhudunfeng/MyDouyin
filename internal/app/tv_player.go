@@ -1623,8 +1623,8 @@ func (a *app) tvPlayerView(c *ui.Context, t *tvApp) {
 		tp.drawerOpen = winW >= rrPlayerDrawerDefaultMinW
 		tp.drawerInit = true
 	}
-	if a.theater {
-		ui.Row(c.Key("tv-player-row")).Grow(1).AlignItems(ui.Stretch).Children(func() {
+	if a.theater || compactUI(c) {
+		ui.Row(c.Key("tv-player-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			a.tvStage(c, t, tp)
 			if tp.drawerOpen {
 				a.theaterSide(c, "tv-theater-drawer", sideW(winW), func() { a.tvDrawer(c, t, tp, sideW(winW)) })
@@ -1686,7 +1686,7 @@ func (a *app) tvWatchHeader(c *ui.Context, tp *tvPlayer) {
 
 func (a *app) tvStage(c *ui.Context, t *tvApp, tp *tvPlayer) {
 	radius := onOff(a.theater && !tp.drawerOpen, float32(0), 10)
-	box := ui.Box(c.Key("tv-stage")).Grow(1).MinHeight(240).Clip().Radius(radius).Background(ui.RGB(0, 0, 0))
+	box := ui.Box(c.Key("tv-stage")).Grow(1).MinHeight(playerMinHeight(c, 240)).Clip().Radius(radius).Background(ui.RGB(0, 0, 0))
 	if nativePlayer(tp.pl.vp) {
 		box.Background(ui.Color{})
 	}

@@ -859,7 +859,7 @@ func (a *app) rrLoginDialog(c *ui.Context) {
 		return
 	}
 	open := r.loginOpen
-	ui.DialogBase(c.Key("rr-login"), &open, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("rr-login"), &open, r.loginMode != rrLoginWeb, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.56))
 		if r.loginMode == rrLoginWeb {
 			w, h := c.Size()
@@ -1155,7 +1155,7 @@ func (a *app) rrAccountDialog(c *ui.Context) {
 		return
 	}
 	acc := r.account
-	ui.DialogBase(c.Key("rr-acc"), &r.accountOpen, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("rr-acc"), &r.accountOpen, true, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.45))
 		panel.Width(332).Padding(20, 22).Gap(14).Radius(16).
 			AlignItems(ui.Stretch).Background(pal.popover).Border(1, pal.popoverBd).

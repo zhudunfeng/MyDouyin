@@ -1,0 +1,262 @@
+name: Mobile Build
+run-name: 移动端构建 · ${{ inputs.target }} · ${{ github.ref_name }}
+
+# 默认构建可供验证的 Android 与 iOS 模拟器制品；真机 IPA 必须显式选择。
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 构建目标（all 为 Android 与 iOS 模拟器）
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - android
+          - ios-simulator
+          - ios
+      ios-distribution:
+        description: 真机 IPA 的分发方式（需匹配描述文件）
+        required: true
+        default: ad-hoc
+        type: choice
+        options:
+          - ad-hoc
+          - development
+          - app-store
+          - enterprise
+
+permissions:
+  contents: read
+
+jobs:
+  targets:
+    name: 校验移动构建目标
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: 生成白名单构建矩阵
+        id: select
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ inputs.target }}
+        run: |
+          case "$BUILD_TARGET" in
+            all) matrix='["android","ios-simulator"]' ;;
+            android) matrix='["android"]' ;;
+            ios-simulator) matrix='["ios-simulator"]' ;;
+            ios) matrix='["ios"]' ;;
+            *)
+              echo '::error::[MOBILE_BUILD_001] 不支持的移动构建目标。'
+              exit 1
+              ;;
+          esac
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: 构建 ${{ matrix.target }}
+    needs: targets
+    # iOS 使用 Xcode；Android 复用同一正式脚本并在独立 runner 构建。
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    steps:
+      - name: 检出所选分支的源码
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: 准备项目临时目录
+        shell: bash
+        run: |
+          mkdir -p runtime/tmp runtime/go-build runtime/go-mod runtime/cache runtime/gradle runtime/signing
+          # 源码快照、工具缓存和签名材料均位于本次 job 的项目目录。
+          {
+            printf 'TMPDIR=%s\n' "$GITHUB_WORKSPACE/runtime/tmp"
+            printf 'GOTMPDIR=%s\n' "$GITHUB_WORKSPACE/runtime/tmp"
+            printf 'GOCACHE=%s\n' "$GITHUB_WORKSPACE/runtime/go-build"
+            printf 'GOMODCACHE=%s\n' "$GITHUB_WORKSPACE/runtime/go-mod"
+            printf 'XDG_CACHE_HOME=%s\n' "$GITHUB_WORKSPACE/runtime/cache"
+            printf 'GRADLE_USER_HOME=%s\n' "$GITHUB_WORKSPACE/runtime/gradle"
+          } >> "$GITHUB_ENV"
+          echo '已准备移动端构建目录。'
+
+      - name: 安装项目指定的 Go 版本
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: 安装 Android 所需的 JDK
+        if: matrix.target == 'android'
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 准备 Android SDK 命令行工具
+        if: matrix.target == 'android'
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+
+      - name: 安装固定版本 Android 编译工具
+        if: matrix.target == 'android'
+        shell: bash
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          printf 'ANDROID_NDK_HOME=%s\n' "$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo 'Android SDK 36、Build Tools 35/36 与 NDK r28c 已就绪。'
+
+      - name: 检查 Xcode 工具链
+        if: matrix.target != 'android'
+        shell: bash
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          xcrun --sdk iphonesimulator --show-sdk-path
+          echo 'iOS 真机与模拟器 SDK 已就绪。'
+
+      - name: 准备 Android 可选正式签名
+        if: matrix.target == 'android'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, binascii, os, pathlib
+          values = [os.environ[k] for k in ('KEYSTORE_BASE64', 'KEYSTORE_PASSWORD', 'KEY_ALIAS')]
+          if not any(values) and not os.environ['KEY_PASSWORD']:
+              print('未配置 Android 正式签名，使用默认测试签名。')
+          else:
+              if not all(values):
+                  raise SystemExit('[MOBILE_BUILD_002] Android 正式签名 Secrets 不完整。')
+              key = pathlib.Path('runtime/signing/android.keystore').resolve()
+              try:
+                  key.write_bytes(base64.b64decode(values[0], validate=True))
+              except binascii.Error:
+                  raise SystemExit('[MOBILE_BUILD_010] Android 密钥库 Base64 格式无效。')
+              key.chmod(0o600)
+              with open(os.environ['GITHUB_ENV'], 'a') as output:
+                  # 密码通过 job 环境传递，不写入源码配置或制品。
+                  for name, value in {'MYGO_ANDROID_KEYSTORE': str(key), 'MYGO_ANDROID_KEYSTORE_PASSWORD': values[1], 'MYGO_ANDROID_KEY_ALIAS': values[2], 'MYGO_ANDROID_KEY_PASSWORD': os.environ['KEY_PASSWORD']}.items():
+                      if '\n' in value or '\r' in value:
+                          raise SystemExit('[MOBILE_BUILD_003] Android 签名值不能包含换行。')
+                      output.write(f'{name}={value}\n')
+              print('已准备 Android 正式签名。')
+          PY
+
+      - name: 准备 iOS 真机签名
+        if: matrix.target == 'ios'
+        shell: bash
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+          IOS_TEAM: ${{ secrets.IOS_TEAM_ID }}
+          IOS_DISTRIBUTION: ${{ inputs.ios-distribution }}
+        run: |
+          python3 - <<'PY'
+          import base64, binascii, json, os, pathlib, secrets, shlex, subprocess
+          required = ('CERTIFICATE_BASE64', 'PROFILE_BASE64', 'IOS_TEAM')
+          if not all(os.environ[k] for k in required):
+              raise SystemExit('[MOBILE_BUILD_004] 真机 IPA 需要证书、描述文件及团队 ID Secrets。')
+          if os.environ['IOS_DISTRIBUTION'] not in {'ad-hoc', 'development', 'app-store', 'enterprise'}:
+              raise SystemExit('[MOBILE_BUILD_005] 不支持的 iOS 分发方式。')
+          directory = pathlib.Path('runtime/signing').resolve()
+          keychain = directory / 'mobile.keychain-db'
+          # 保存搜索列表，清理阶段恢复。无需改变运行器的默认钥匙串。
+          old = shlex.split(subprocess.check_output(['security', 'list-keychains', '-d', 'user'], text=True))
+          (directory / 'keychains.json').write_text(json.dumps(old))
+          certificate = directory / 'certificate.p12'
+          profile = directory / 'app.mobileprovision'
+          try:
+              certificate.write_bytes(base64.b64decode(os.environ['CERTIFICATE_BASE64'], validate=True))
+          except binascii.Error:
+              raise SystemExit('[MOBILE_BUILD_011] iOS 证书 Base64 格式无效。')
+          try:
+              profile.write_bytes(base64.b64decode(os.environ['PROFILE_BASE64'], validate=True))
+          except binascii.Error:
+              raise SystemExit('[MOBILE_BUILD_012] iOS 描述文件 Base64 格式无效。')
+          certificate.chmod(0o600)
+          profile.chmod(0o600)
+          password = secrets.token_urlsafe(32)
+          def security(*args):
+              """直接执行钥匙串参数数组，签名数据不进入拼接命令或日志。"""
+              result = subprocess.run(['security', *map(str, args)], capture_output=True)
+              if result.returncode:
+                  raise SystemExit(f'[MOBILE_BUILD_008] iOS 钥匙串操作失败：{args[0]}。')
+          security('create-keychain', '-p', password, keychain)
+          security('set-keychain-settings', '-lut', '21600', keychain)
+          security('unlock-keychain', '-p', password, keychain)
+          security('import', certificate, '-P', os.environ['CERTIFICATE_PASSWORD'], '-A', '-t', 'cert', '-f', 'pkcs12', '-k', keychain)
+          security('set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-k', password, keychain)
+          security('list-keychains', '-d', 'user', '-s', keychain, *old)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for name, value in {'MYGO_IOS_TEAM': os.environ['IOS_TEAM'], 'MYGO_IOS_PROFILE': str(profile), 'MYGO_IOS_DISTRIBUTION': os.environ['IOS_DISTRIBUTION']}.items():
+                  if '\n' in value or '\r' in value:
+                      raise SystemExit('[MOBILE_BUILD_006] iOS 签名值不能包含换行。')
+                  output.write(f'{name}={value}\n')
+          print('已准备 iOS 真机签名，签名材料将在 job 结束时清理。')
+          PY
+
+      - name: 运行正式移动打包脚本
+        shell: bash
+        env:
+          BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          case "$BUILD_TARGET" in
+            android) platforms='android' ;;
+            ios-simulator) platforms='ios/simulator' ;;
+            ios) platforms='ios' ;;
+            *)
+              echo '::error::[MOBILE_BUILD_007] 构建矩阵包含不支持的目标。'
+              exit 1
+              ;;
+          esac
+          echo "开始移动端构建，平台：$platforms"
+          ./scripts/build-release.sh --platform "$platforms" --keep 1
+
+      - name: 上传移动端制品与校验信息
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: MyDouyin-mobile-${{ matrix.target }}-${{ github.run_number }}
+          path: |
+            build.noindex/release-*/android/*.apk
+            build.noindex/release-*/android/*.aab
+            build.noindex/release-*/ios-simulator/*.tar.gz
+            build.noindex/release-*/ios-arm64/*.ipa
+            build.noindex/release-*/SHA256SUMS
+            build.noindex/release-*/SOURCE_COMMIT
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: 清理移动签名材料
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, shutil, subprocess
+          directory = pathlib.Path('runtime/signing').resolve()
+          old = directory / 'keychains.json'
+          failed = False
+          if old.is_file():
+              result = subprocess.run(['security', 'list-keychains', '-d', 'user', '-s', *json.loads(old.read_text())])
+              failed = result.returncode != 0
+          keychain = directory / 'mobile.keychain-db'
+          if keychain.exists():
+              result = subprocess.run(['security', 'delete-keychain', str(keychain)])
+              failed = failed or result.returncode != 0
+          if directory.exists():
+              shutil.rmtree(directory)
+          if failed:
+              raise SystemExit('[MOBILE_BUILD_009] 临时签名材料已删除，但钥匙串清理或搜索列表恢复失败。')
+          print('已清理移动端签名材料。')
+          PY

@@ -23,6 +23,7 @@ with no bundled FFmpeg binaries.
 
 Options:
   --platform, -platform <list>  Target platforms (default: darwin/arm64,darwin/amd64,windows/amd64,linux/amd64)
+                               Mobile targets: android, ios/simulator, ios (signed devices)
   --keep <N>                    Number of release-* dirs to keep (default: 1;
                                 0 allowed only with --prune-only)
   --with-android-tv             Build signed Android TV APKs in parallel into <output>/android-tv
@@ -125,6 +126,13 @@ cleanup() {
 trap cleanup EXIT
 
 git -C "$repo" archive "$commit" | tar -xf - -C "$snapshot"
+# 移动签名与制品整理脚本也取自同一提交快照，避免工作区修改影响 SOURCE_COMMIT。
+mobile_helper="$snapshot/scripts/mobile-release.py"
+case ",$platforms," in
+  *,android,*|*,android/*|*,ios,*|*,ios/*)
+    python3 "$mobile_helper" configure "$snapshot" "$platforms"
+    ;;
+esac
 version=$(plutil -extract version raw -o - "$snapshot/mygo.json" 2>/dev/null || echo "dev")
 output=$(mktemp -d "$build_root/release-${version}-${short_commit}.XXXXXX")
 
@@ -152,6 +160,12 @@ else
   )
 fi
 
+# 先检查目标制品并归档模拟器应用，失败时不写成功标记，清理逻辑会删除半成品。
+case ",$platforms," in
+  *,android,*|*,android/*|*,ios,*|*,ios/*)
+    python3 "$mobile_helper" finalize "$output" "$platforms"
+    ;;
+esac
 printf '%s\n' "$commit" > "$output/SOURCE_COMMIT"
 prune_releases "$keep_releases" "$output"
 printf 'Built %s (%s)\nOutput: %s\n' "$version" "$short_commit" "$output"

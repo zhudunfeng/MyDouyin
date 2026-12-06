@@ -45,8 +45,10 @@ func (a *app) jmView(c *ui.Context) {
 	ui.Box(c.Key("jm-root")).Fill().Background(pal.bg).Children(func() {
 		a.topRight(c)
 		a.jmDock(c, h)
-		ui.Column(c.Key("jm-main")).Fill().PaddingStart(contentLeft).Children(func() {
-			ui.Row(c.Key("jm-top")).Height(topBarHeight).Padding(0, 160, 0, brandBarLeft()).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() { a.brandSwitcher(c); ui.Text(c, "漫画阅读").FontSize(14).TextColor(pal.muted) })
+		ui.Column(c.Key("jm-main")).Fill().PaddingStart(contentInset(c)).Children(func() {
+			if !a.mobileTopBar(c) {
+				ui.Row(c.Key("jm-top")).Height(topBarHeight).Padding(0, 160, 0, brandBarLeft()).Gap(12).AlignItems(ui.Center).DragWindow().Children(func() { a.brandSwitcher(c); ui.Text(c, "漫画阅读").FontSize(14).TextColor(pal.muted) })
+			}
 			ui.Row(c.Key("jm-nav")).Padding(4, 24).Gap(8).Wrap().Children(func() {
 				if h.kind == jmDetail || h.kind == jmReader || h.kind == jmRoutes {
 					if ui.Button(c.Key("jm-back"), "返回漫画页面").Clicked() {
@@ -275,7 +277,7 @@ func (a *app) jmReaderView(c *ui.Context, h *jmApp) {
 			ui.Text(c, "正在加载正文…").TextColor(pal.muted).Margin(4, 24)
 		}
 		w, _ := c.Size()
-		width := min(float32(960), max(240, w-contentLeft-64)) * h.zoom
+		width := min(float32(960), max(240, w-contentInset(c)-48)) * h.zoom
 		if a.jmReadingMode() == jmReadContinuous {
 			a.jmContinuousView(c, h, width)
 			return

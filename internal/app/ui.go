@@ -107,6 +107,7 @@ func (a *app) view(c *ui.Context) {
 	default:
 		a.mainVideo.off = giftOpen || a.group.open || a.picViewer.open || a.upd.dialogOpen || a.loginOpen && a.login.verify && a.web.v != nil
 	}
+	a.mainVideo.off = a.mainVideo.off || a.mobileMenuOpen
 	a.syncClip() // as the slideshow moved on, or the mode changed
 	a.syncAwake()
 	t.Accent, t.AccentText = pal.accent, white
@@ -132,7 +133,7 @@ func (a *app) view(c *ui.Context) {
 		(c.Focused(a.rr.searchBox) || c.Focused(a.rr.mobileBox) || c.Focused(a.rr.smsCodeBox))
 	tvInputFocused := a.isTVMode() && a.tv != nil && a.tv.inputFocused(c)
 	collectFolderInput := a.collectFolders != nil && a.collectFolders.open && a.collectFolders.newOpen
-	modalOpen := a.settingsOpen || a.upd.dialogOpen || a.loginOpen || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.ytModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.hubUI.open
+	modalOpen := a.mobileMenuOpen || a.settingsOpen || a.upd.dialogOpen || a.loginOpen || a.group.open || a.relations.open || a.picViewer.open || giftOpen || a.hgModalOpen() || a.biliModalOpen() || a.ytModalOpen() || a.rrModalOpen() || a.tvModalOpen() || a.hubUI.open
 	textFocused := a.jmInputFocused(c) || liveInputFocused || commentInputFocused || settingsInputFocused || hgSearchFocused || biliSearchFocused || biliPlayerInputFocused || ytSearchFocused || rrInputFocused || tvInputFocused || c.Focused(a.searchBox) || c.Focused(a.shareBox) || c.Focused(a.dmBox) || collectFolderInput
 	if !modalOpen && !textFocused {
 		c.OnShortcut(ui.Cmd, ui.Key1, func() { a.switchMode(modeDouyin) })
@@ -180,6 +181,9 @@ func (a *app) view(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.KeyMinus, func() { a.stepZoom(-1) })
 	c.OnWindowShortcut(ui.Cmd, ui.Key0, func() { a.stepZoom(0) })
 	root := ui.Box(c).Fill()
+	if compactUI(c) {
+		root.Column()
+	}
 	shortVideoBlocked := modalOpen || textFocused
 	if toggle := a.playPause(modalOpen || textFocused, shortVideoBlocked); toggle != nil {
 		// 播放/暂停 works wherever the focus is, as in MySpotify: on the box
@@ -192,6 +196,7 @@ func (a *app) view(c *ui.Context) {
 		}
 	}
 	root.Children(func() {
+		mobileBackgroundMedia(c)
 		if a.mode == modeJMComic {
 			a.jmView(c)
 			return
@@ -292,8 +297,11 @@ func (a *app) view(c *ui.Context) {
 			})
 		}
 		a.mainVideo.background(c, pal.bg)
-		if a.theater && p.plays() { // 网页全屏: the video filling the window, its comments beside it once opened
-			ui.Row(c.Key("theater-row")).Fill().AlignItems(ui.Stretch).Children(func() {
+		if (a.theater || compactUI(c)) && p.plays() { // 网页全屏: the video filling the window, its comments beside it once opened
+			if compactUI(c) {
+				a.mobileTopBar(c)
+			}
+			ui.Row(c.Key("theater-row")).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch).Children(func() {
 				a.stage(c, p)
 				if a.sheet != nil {
 					w, _ := c.Size()
@@ -313,7 +321,7 @@ func (a *app) view(c *ui.Context) {
 		ui.Row(c.Key("main-row")).Fill().AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c.Key("main")).Grow(1).Children(func() {
 				a.topBar(c, p)
-				ui.Column(c.Key("main-body")).Grow(1).PaddingStart(contentLeft).Children(func() {
+				ui.Column(c.Key("main-body")).Grow(1).PaddingStart(contentInset(c)).Children(func() {
 					if !p.plays() {
 						switch {
 						case p == a.picks:
@@ -399,6 +407,7 @@ func (a *app) view(c *ui.Context) {
 		a.tvSubDialog(c)
 	}
 	a.hubOverlay(c) // 历史 / 全部来源搜索, over whichever mode shows
+	a.mobileNavigation(c)
 	a.indicatorElsewhere(c)
 	a.settleSpeed(c)
 	if a.toast != "" {
@@ -836,6 +845,9 @@ func (a *app) avatar(c *ui.Context, p palette, url, name string, size float32) {
 // topBar holds the way back with the page's name, and the search field in
 // the middle; it drags the window. The buttons at its right are chrome's.
 func (a *app) topBar(c *ui.Context, p *page) {
+	if a.mobileTopBar(c) {
+		return
+	}
 	ui.Row(c).Height(topBarHeight).Padding(0, 8, 0, brandBarLeft()).Gap(4).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.topLeft(c, "top-left", func() {
 			if len(a.pages) > 1 || p.grid && p.playing {
@@ -945,12 +957,17 @@ func (s coverShape) minWidth() float32 {
 // first video is a big card that plays, silent, as Douyin's does. Virtualized
 // via ui.List so off-screen covers are not built or retained in memory.
 func (a *app) grid(c *ui.Context, p *page) {
+	a.gridVideos(c, p, a.play)
+}
+
+// gridVideos 复用同一封面列表，并由页面所有者决定点击后的导航与播放入口。
+func (a *app) gridVideos(c *ui.Context, p *page, open func(*page, int)) {
 	w, _ := c.Size()
-	inner := w - contentLeft - 24 - barGutter - 16 // the grid's padding, the row's
+	inner := w - contentInset(c) - 24 - barGutter - 16 // the grid's padding, the row's
 	if a.notes != nil || a.dms != nil {
 		inner -= 360 + 16
 	}
-	cols := max(2, int((inner+16)/(p.covers.minWidth()+16)))
+	cols := max(1, int((inner+16)/(p.covers.minWidth()+16)))
 	colW := (inner - 16*float32(cols-1)) / float32(cols)
 	// 精选's first video spans span columns and two rows; the next ones take
 	// the rest of those two rows, side to a row.
@@ -1007,13 +1024,13 @@ func (a *app) grid(c *ui.Context, p *page) {
 			// Grown by their widths, the big card and the cards beside it line
 			// up with the columns under them.
 			ui.Row(c).Padding(0, barGutter, 26, 24).Gap(16).AlignItems(ui.Stretch).Children(func() {
-				a.bigCard(c.Key("0"), p, p.list[0], spanWidth(span, colW), bigH, viewport)
+				a.bigCard(c.Key("0"), p, p.list[0], spanWidth(span, colW), bigH, viewport, open)
 				ui.Column(c.Key("side")).Grow(spanWidth(side, colW)).Basis(0).MinWidth(0).Gap(26).Children(func() {
 					for r := range 2 {
 						ui.Row(c.Key(fmt.Sprint("side", r))).Gap(16).AlignItems(ui.Start).Children(func() {
 							for j := range side {
 								if idx := 1 + r*side + j; idx < len(p.list) {
-									a.card(c.Key(fmt.Sprint(idx)), p, idx, p.list[idx]).Grow(1).Basis(0).MinWidth(0)
+									a.card(c.Key(fmt.Sprint(idx)), p, idx, p.list[idx], open).Grow(1).Basis(0).MinWidth(0)
 								} else {
 									ui.Box(c).Grow(1).Basis(0).MinWidth(0)
 								}
@@ -1032,7 +1049,7 @@ func (a *app) grid(c *ui.Context, p *page) {
 			for j := range cols {
 				idx := start + j
 				if idx < len(p.list) {
-					a.card(c.Key(fmt.Sprint(idx)), p, idx, p.list[idx]).Grow(1).Basis(0).MinWidth(0)
+					a.card(c.Key(fmt.Sprint(idx)), p, idx, p.list[idx], open).Grow(1).Basis(0).MinWidth(0)
 				} else {
 					ui.Box(c).Grow(1).Basis(0).MinWidth(0)
 				}
@@ -1060,7 +1077,8 @@ func spanWidth(n int, colW float32) float32 { return float32(n)*colW + 16*float3
 
 // card is a video in the grid: its cover with its likes and length, its text
 // in two lines, and its author and day.
-func (a *app) card(c *ui.Context, p *page, i int, s *slot) ui.Element {
+// open 由当前页面提供，确保首页与普通列表复用各自既有导航入口。
+func (a *app) card(c *ui.Context, p *page, i int, s *slot, open func(*page, int)) ui.Element {
 	v := s.v
 	b := ui.ButtonBase(c).Column().AlignItems(ui.Stretch).Justify(ui.Start).Gap(8).FocusRing(false).Label(v.Desc)
 	b.Children(func() {
@@ -1100,7 +1118,7 @@ func (a *app) card(c *ui.Context, p *page, i int, s *slot) ui.Element {
 		a.img.get(v.Poster) // what the stage shows until the video does, there as it is clicked
 	}
 	if b.Clicked() {
-		a.play(p, i)
+		open(p, i)
 	}
 	return b
 }
@@ -1109,7 +1127,8 @@ func (a *app) card(c *ui.Context, p *page, i int, s *slot) ui.Element {
 // loaded, its cover until then, with its author and text over it. A card
 // wider than 4:3 takes the 16:9 cover 精选 has for most videos: its 4:3
 // one would be stretched across it more than twice.
-func (a *app) bigCard(c *ui.Context, p *page, s *slot, width, height float32, viewport ui.Element) {
+// open 将首张封面的点击交回当前页面的既有导航所有者。
+func (a *app) bigCard(c *ui.Context, p *page, s *slot, width, height float32, viewport ui.Element, open func(*page, int)) {
 	v := s.v
 	cover := v.Cover
 	if v.WideCover != "" && width/height > 4.0/3 {
@@ -1138,7 +1157,7 @@ func (a *app) bigCard(c *ui.Context, p *page, s *slot, width, height float32, vi
 		})
 	})
 	if b.Clicked() {
-		a.play(p, 0)
+		open(p, 0)
 	}
 }
 
@@ -1177,9 +1196,9 @@ func (a *app) pictureInput(p *page, ev ui.InputEvent) bool {
 		started := *press
 		*press = picturePress{}
 		if !ev.Canceled && started.page == p && a.cur() == p && started.slot == a.shownVideo() && started.nav == a.lastNav {
-			if started.mouse && started.slot != nil && dy >= swipeDistance && dy > dx {
+			if started.slot != nil && dy >= swipeDistance && dy > dx {
 				a.stepVideo(p, onOff(ev.Y < started.y, 1, -1), time.Now())
-			} else if !started.mouse || !started.moved && max(dx, dy) < clickSlop {
+			} else if !started.moved && max(dx, dy) < clickSlop {
 				a.toggle()
 			}
 		}
@@ -1281,6 +1300,10 @@ func (a *app) stage(c *ui.Context, p *page) {
 
 		picture.Children(func() {
 			if s.opened() && a.listen { // 听抖音: the sound goes on, the picture gives way to the cover
+				if mobilePlatform && s.vp != nil {
+					// Android 音频同样等待 Surface，听音模式保留一个像素的挂载位置。
+					a.mainVideo.video(c.Key("listen-surface"), s.vp, false, ui.Element{}, 0).Absolute().Top(0).Left(0).Size(1, 1)
+				}
 				if bmp := a.img.get(s.v.Poster); bmp != nil {
 					ui.Image(c, bmp).Fill().Fit(ui.Contain).Opacity(0.35)
 				}
@@ -1942,6 +1965,13 @@ const theaterDragH = 44
 // regular layout returns. Out of 网页全屏 by hand while that small, or with
 // the video gone, the window takes back the size the regular layout last had.
 func (a *app) syncMinSize(c *ui.Context) {
+	if mobileUI(c) {
+		// 测试预览可能先按桌面建帧，再收到安全区域；清理那一帧的自动网页全屏。
+		if a.autoTheater {
+			a.theater, a.autoTheater = false, false
+		}
+		return
+	}
 	player := a.showsPlayer()
 	w, h := c.Size()
 	small := w < minWinW || h < minWinH
@@ -2034,6 +2064,9 @@ func (a *app) installZoomMenu() {
 // fitZoom is the zoom the view takes: 界面大小, but no larger than lets the
 // regular layout fit on the window's screen.
 func (a *app) fitZoom() float32 {
+	if mobilePlatform {
+		return 1
+	}
 	z := a.zoomScale()
 	if z <= 1 || a.win == nil {
 		return z
@@ -2896,6 +2929,9 @@ var copyText = func(text string) error { return mygo.Clipboard.Write(transfer.Te
 // 评论 and 相关推荐 as B 站's: room for its covers to read at a glance, as
 // bilibili.com's.
 func sideW(winW float32) float32 {
+	if winW < 760 {
+		return max(180, min(340, winW-32))
+	}
 	switch {
 	case winW >= 1500:
 		return 420

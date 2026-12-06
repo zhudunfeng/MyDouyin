@@ -846,7 +846,7 @@ func (a *app) loginPanel(c *ui.Context) {
 	wasOpen := a.loginOpen
 	l := &a.login
 	verify := l.verify && a.web.v != nil
-	ui.DialogBase(c.Key("login"), &a.loginOpen, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("login"), &a.loginOpen, false, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.55))
 		panel.Radius(16).Clip().Background(pal.popover).Border(1, pal.popoverBd).
 			Shadow(0, 10, 30, -6, pal.cardShadow).Label("扫码登录抖音")
@@ -870,34 +870,44 @@ func (a *app) loginPanel(c *ui.Context) {
 		if a.web.v != nil { // Douyin's page, laid out for its code to show, under what covers it
 			ui.WebView(c, a.web.v).Absolute().Top(0).Left(0).Right(0).Bottom(0)
 		}
-		ui.Column(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Background(pal.popover).
-			Padding(22, 24, 20, 24).Gap(14).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "扫码登录抖音").FontSize(17).FontWeight(700).TextColor(pal.strong)
-			ui.Box(c).Size(220, 220).Radius(12).Background(white).Border(1, pal.hairline).Center().Children(func() {
-				if l.qr != nil {
-					ui.Image(c, l.qr).Size(196, 196).Opacity(onOff(strings.HasPrefix(l.status, "已扫码"), float32(0.25), 1))
-				} else {
-					ui.Spinner(c).TextColor(ui.Hex("#6b7280"))
-				}
-			})
-			ui.Text(c, l.status).FontSize(13.5).TextColor(pal.text)
-			ui.Text(c, "登录后可以点赞、收藏、发弹幕，看关注和我的").FontSize(11.5).TextColor(pal.faint)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				if l.qrSlow && l.qr == nil {
-					if ui.Button(c.Key("retry"), "重试").Clicked() {
-						a.reloadLogin()
+		body := func() {
+			column := ui.Column(c).Background(pal.popover)
+			if !compactUI(c) {
+				column.Absolute().Top(0).Left(0).Right(0).Bottom(0)
+			}
+			column.Padding(22, 24, 20, 24).Gap(14).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "扫码登录抖音").FontSize(17).FontWeight(700).TextColor(pal.strong)
+				ui.Box(c).Size(220, 220).Radius(12).Background(white).Border(1, pal.hairline).Center().Children(func() {
+					if l.qr != nil {
+						ui.Image(c, l.qr).Size(196, 196).Opacity(onOff(strings.HasPrefix(l.status, "已扫码"), float32(0.25), 1))
+					} else {
+						ui.Spinner(c).TextColor(ui.Hex("#6b7280"))
 					}
-				}
-				if a.web.v != nil && (l.qr != nil || l.qrSlow) {
-					if ui.Button(c.Key("weblogin"), "网页登录").Clicked() {
-						l.verify = true
+				})
+				ui.Text(c, l.status).FontSize(13.5).TextColor(pal.text)
+				ui.Text(c, "登录后可以点赞、收藏、发弹幕，看关注和我的").FontSize(11.5).TextColor(pal.faint)
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					if l.qrSlow && l.qr == nil {
+						if ui.Button(c.Key("retry"), "重试").Clicked() {
+							a.reloadLogin()
+						}
 					}
-				}
-				if ui.Button(c.Key("later"), "以后再说").Clicked() {
-					a.loginOpen = false
-				}
+					if a.web.v != nil && (l.qr != nil || l.qrSlow) {
+						if ui.Button(c.Key("weblogin"), "网页登录").Clicked() {
+							l.verify = true
+						}
+					}
+					if ui.Button(c.Key("later"), "以后再说").Clicked() {
+						a.loginOpen = false
+					}
+				})
 			})
-		})
+		}
+		if compactUI(c) {
+			ui.Scroll(c.Key("mobile-douyin-login")).Fill().Children(body)
+		} else {
+			body()
+		}
 	})
 	if wasOpen && !a.loginOpen {
 		verifying := a.login.stop != nil

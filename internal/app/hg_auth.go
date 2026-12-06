@@ -10,7 +10,10 @@ import (
 
 // hgAccountCapsule is the top-right 登录 pill, or the signed-in account's.
 func (a *app) hgAccountCapsule(c *ui.Context, nameW float32) {
-	if a.mode == modeHuangguo { a.huangguoRoutePicker(c); return }
+	if a.mode == modeHuangguo {
+		a.huangguoRoutePicker(c)
+		return
+	}
 	h := a.hg
 	if a.hgAccount() == nil {
 		return
@@ -49,7 +52,7 @@ func (a *app) hgLoginDialog(c *ui.Context) {
 		return
 	}
 	au := &h.auth
-	dlg := ui.DialogBase(c.Key("hg-login"), &au.loginOpen, func(back, panel ui.Element) {
+	dlg := adaptiveDialog(c.Key("hg-login"), &au.loginOpen, au.loginMode != hgLoginWeb, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.56))
 		panel.Background(pal.popover).Border(1, pal.popoverBd).
 			Shadow(0, 20, 48, -12, pal.cardShadow).Label("登录红果短剧")
@@ -184,7 +187,7 @@ func (a *app) hgAccountDialog(c *ui.Context) {
 		return
 	}
 	au := &h.auth
-	ui.DialogBase(c.Key("hg-acc"), &au.accountOpen, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("hg-acc"), &au.accountOpen, true, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.45))
 		panel.Width(320).Padding(20, 22).Gap(14).Radius(16).
 			AlignItems(ui.Stretch).Background(pal.popover).Border(1, pal.popoverBd).

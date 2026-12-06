@@ -289,6 +289,7 @@ go test ./...
 - **一键双发到 Cloudflare R2 更新源与 GitHub Releases**：运行 `./scripts/publish-release.sh`（复用本机 `wrangler` 与 `gh`，自动先传大文件再传 `no-cache` 清单；如需只发 R2 可加 `--r2-only`）。
 - **Windows 本地构建（PowerShell 7）**：运行 `./scripts/build-windows.ps1`，默认同样自动清理旧产物并仅保留最新 1 份。
 - **GitHub Actions 手动构建桌面应用**：进入 **Actions → Desktop Build → Run workflow**，选择全部或单个平台构建，在运行页面下载产物。工作流仅支持手动触发，详见[手动构建说明](docs/desktop-build.md)。
+- **Android / iOS 移动制品**：进入 **Actions → Mobile Build → Run workflow**。默认生成 Android APK/AAB 与 iOS 模拟器应用归档；配置签名 Secrets 后可显式构建真机 IPA，详见[移动构建说明](docs/mobile-build.md)。
 
 ### Linux（社区实验性适配）从源码编译与运行
 

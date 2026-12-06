@@ -59,6 +59,9 @@ func nativePlayer(p videoPlayer) bool {
 
 func videoPictureReady(p videoPlayer) bool {
 	if s, ok := p.(*streamPlayer); ok {
+		if s.mobile != nil {
+			return !s.closed && s.mobile.Ready()
+		}
 		if s.engine != nil {
 			return s.engine.Ready()
 		}
@@ -72,6 +75,14 @@ func videoPictureReady(p videoPlayer) bool {
 
 func (s *nativeSurface) video(c *ui.Context, p videoPlayer, cover bool, viewport ui.Element, radius float32) ui.Element {
 	stream, ok := p.(*streamPlayer)
+	if ok && stream.mobile != nil {
+		if s.off || stream.closed {
+			return ui.Box(c)
+		}
+		stream.update()
+		s.player = stream
+		return mobileVideoView(c, stream.mobile.NativeView())
+	}
 	if !ok || !stream.native || s.window == nil {
 		return video(c, p)
 	}

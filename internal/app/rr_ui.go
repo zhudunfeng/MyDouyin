@@ -26,8 +26,8 @@ func rrPageInset(winW float32) float32 {
 }
 
 func rrPosterCols(winW, inset float32) int {
-	inner := max(360, winW-contentLeft-inset*2-barGutter)
-	return max(3, min(7, int((inner+rrPosterGap)/(rrPosterMinW+rrPosterGap))))
+	inner := max(180, winW-onOff(winW < 760, float32(0), float32(contentLeft))-inset*2-barGutter)
+	return max(1, min(7, int((inner+rrPosterGap)/(rrPosterMinW+rrPosterGap))))
 }
 
 func rrWideCols(winW, inset float32) int {
@@ -57,7 +57,7 @@ func (a *app) rrView(c *ui.Context) {
 		a.topRight(c)
 		ui.Column(c.Key("rr-shell")).Fill().Children(func() {
 			a.rrTopBar(c, r)
-			ui.Column(c.Key("rr-main-body")).Grow(1).MinHeight(0).PaddingStart(contentLeft).Children(func() {
+			ui.Column(c.Key("rr-main-body")).Grow(1).MinHeight(0).PaddingStart(contentInset(c)).Children(func() {
 				if top := r.top(); top != nil {
 					switch top.kind {
 					case rrPageSearch:
@@ -83,6 +83,9 @@ func (a *app) rrView(c *ui.Context) {
 }
 
 func (a *app) rrDock(c *ui.Context, r *rrApp, winH float32) {
+	if compactUI(c) {
+		return
+	}
 	type rrDockItem struct {
 		key   string
 		icon  *ui.SVG
@@ -122,6 +125,9 @@ func (a *app) rrDock(c *ui.Context, r *rrApp, winH float32) {
 }
 
 func (a *app) rrTopBar(c *ui.Context, r *rrApp) {
+	if a.mobileTopBar(c) {
+		return
+	}
 	ui.Row(c.Key("rr-topbar")).Height(topBarHeight).Padding(0, 8, 0, brandBarLeft()).Gap(4).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.topLeft(c, "rr-top-left", func() {
 			if top := r.top(); top != nil {

@@ -1343,8 +1343,8 @@ func (a *app) biliPlayerView(c *ui.Context, b *biliApp, p *biliPage) {
 		bp.drawerInit = true
 	}
 
-	if a.theater {
-		row := ui.Row(c.Key("bili-player-row")).Grow(1).AlignItems(ui.Stretch)
+	if a.theater || compactUI(c) {
+		row := ui.Row(c.Key("bili-player-row")).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
 		row.Children(func() {
 			a.biliStage(c, b, bp, false)
 			if bp.drawerOpen {
@@ -1534,7 +1534,7 @@ func (a *app) biliStage(c *ui.Context, b *biliApp, bp *biliPlayer, attachFooter 
 	if a.theater && !bp.drawerOpen {
 		radius = 0
 	}
-	box := ui.Box(c.Key("bili-stage")).Grow(1).MinHeight(240).Clip().Background(ui.RGB(0, 0, 0))
+	box := ui.Box(c.Key("bili-stage")).Grow(1).MinHeight(playerMinHeight(c, 240)).Clip().Background(ui.RGB(0, 0, 0))
 	if attachFooter && !a.theater {
 		box.Radius(8, 8, 0, 0)
 	} else {

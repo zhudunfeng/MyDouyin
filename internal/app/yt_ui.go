@@ -30,7 +30,7 @@ func (a *app) ytView(c *ui.Context) {
 		a.topRight(c)
 		ui.Column(c.Key("yt-shell")).Fill().Children(func() {
 			a.ytTopBar(c, y)
-			ui.Column(c.Key("yt-main-body")).Grow(1).MinHeight(0).PaddingStart(contentLeft).Children(func() {
+			ui.Column(c.Key("yt-main-body")).Grow(1).MinHeight(0).PaddingStart(contentInset(c)).Children(func() {
 				if top := y.top(); top != nil {
 					switch top.kind {
 					case ytPageSearch:
@@ -60,6 +60,9 @@ func (a *app) ytView(c *ui.Context) {
 }
 
 func (a *app) ytDock(c *ui.Context, y *ytApp, winH float32) {
+	if compactUI(c) {
+		return
+	}
 	type ytDockItem struct {
 		key   string
 		icon  *ui.SVG
@@ -140,6 +143,9 @@ func (a *app) ytDock(c *ui.Context, y *ytApp, winH float32) {
 }
 
 func (a *app) ytTopBar(c *ui.Context, y *ytApp) {
+	if a.mobileTopBar(c) {
+		return
+	}
 	ui.Row(c.Key("yt-topbar")).Height(topBarHeight).Padding(0, 8, 0, brandBarLeft()).Gap(4).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.topLeft(c, "yt-top-left", func() {
 			if top := y.top(); top != nil {
@@ -512,8 +518,8 @@ func (a *app) ytVideoGrid(c *ui.Context, y *ytApp, key string, l *ytVideoList, e
 	}
 	w, _ := c.Size()
 	inset := biliPageInset(w)
-	inner := max(480, w-contentLeft-inset*2-barGutter)
-	cols := max(3, min(5, int((inner+20)/(260+20))))
+	inner := max(180, w-contentInset(c)-inset*2-barGutter)
+	cols := max(1, min(5, int((inner+20)/(260+20))))
 	nCardRows := 0
 	if len(l.items) > 0 {
 		nCardRows = (len(l.items) + cols - 1) / cols

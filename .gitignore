@@ -3,6 +3,7 @@ ref/
 !testdata/silent.mp4
 build.noindex/
 /runtime/
+/.mygo/
 .wrangler/
 .DS_Store
 /douyin

@@ -208,7 +208,7 @@ func (a *app) ytLoginDialog(c *ui.Context) {
 		return
 	}
 	open := y.loginOpen
-	ui.DialogBase(c.Key("yt-login-dlg"), &open, func(back, card ui.Element) {
+	adaptiveDialog(c.Key("yt-login-dlg"), &open, true, func(back, card ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.56))
 		card.Width(388).Padding(22, 24).Gap(14).Radius(18).
 			AlignItems(ui.Center).Background(pal.popover).Border(1, pal.popoverBd).
@@ -360,7 +360,7 @@ func (a *app) ytAccountDialog(c *ui.Context) {
 		return
 	}
 	acc := y.account
-	ui.DialogBase(c.Key("yt-acc-dlg"), &y.accountOpen, func(back, card ui.Element) {
+	adaptiveDialog(c.Key("yt-acc-dlg"), &y.accountOpen, true, func(back, card ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.45))
 		card.Width(320).Padding(20, 22).Gap(14).Radius(16).
 			AlignItems(ui.Stretch).Background(pal.popover).Border(1, pal.popoverBd).
@@ -480,7 +480,7 @@ func (a *app) ytVerifyDialog(c *ui.Context) {
 		return
 	}
 	open := true
-	ui.DialogBase(c.Key("yt-verify-dlg"), &open, func(back, panel ui.Element) {
+	adaptiveDialog(c.Key("yt-verify-dlg"), &open, false, func(back, panel ui.Element) {
 		back.Background(ui.RGBA(0, 0, 0, 0.55))
 		w, h := c.Size()
 		panel.Width(min(560, w-48)).Height(min(720, h-48)).Radius(16).Clip().

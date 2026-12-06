@@ -36,7 +36,7 @@ func (a *app) hgView(c *ui.Context) {
 		ui.Row(c.Key("hg-main-row")).Fill().AlignItems(ui.Stretch).Children(func() {
 			ui.Column(c.Key("hg-main")).Grow(1).Children(func() {
 				a.hgTopBar(c, h)
-				ui.Column(c.Key("hg-main-body")).Grow(1).PaddingStart(contentLeft).Children(func() {
+				ui.Column(c.Key("hg-main-body")).Grow(1).PaddingStart(contentInset(c)).Children(func() {
 					if h.svc == nil && h.err != "" {
 						a.hgInitErrorView(c, h)
 						return
@@ -90,6 +90,9 @@ func (a *app) hgInitErrorView(c *ui.Context, h *hgApp) {
 
 // hgDock mirrors MyDouyin's floating glass left dock with 5 Hongguo roots.
 func (a *app) hgDock(c *ui.Context, h *hgApp, winH float32) {
+	if compactUI(c) {
+		return
+	}
 	type hgDockItem struct {
 		key   string
 		icon  *ui.SVG
@@ -168,6 +171,9 @@ func (a *app) hgDock(c *ui.Context, h *hgApp, winH float32) {
 // hgTopBar matches MyDouyin's topBar geometry: brand switcher or back+title on
 // the left, centered search pill in the middle, DragWindow on empty space.
 func (a *app) hgTopBar(c *ui.Context, h *hgApp) {
+	if a.mobileTopBar(c) {
+		return
+	}
 	ui.Row(c.Key("hg-topbar")).Height(topBarHeight).Padding(0, 8, 0, brandBarLeft()).Gap(4).AlignItems(ui.Center).DragWindow().Children(func() {
 		a.topLeft(c, "hg-top-left", func() {
 			if top := h.top(); top != nil {
@@ -1220,8 +1226,8 @@ func (a *app) hgSeriesGrid(c *ui.Context, h *hgApp, key string, l *hgSeriesList,
 		return
 	}
 	w, _ := c.Size()
-	inner := max(320, w-contentLeft-24-barGutter-16)
-	cols := max(3, int((inner+16)/(180+16)))
+	inner := max(180, w-contentInset(c)-24-barGutter-16)
+	cols := max(1, int((inner+16)/(180+16)))
 	nCardRows := 0
 	if len(l.items) > 0 {
 		nCardRows = (len(l.items) + cols - 1) / cols

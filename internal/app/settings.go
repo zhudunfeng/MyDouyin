@@ -482,6 +482,27 @@ func (a *app) settingsDialog(c *ui.Context) {
 		back.Background(ui.RGBA(0, 0, 0, 0.45))
 		panel.Width(720).Height(min(520, winH-48)).Radius(14).Clip().Background(pal.popover).
 			Border(1, pal.popoverBd).Shadow(0, 10, 30, -6, pal.cardShadow).Label("设置")
+		if compactUI(c) {
+			width, _ := c.Size()
+			panel.Width(max(240, width-24)).Height(max(120, winH-48))
+			ui.Column(c).Fill().Padding(12).Gap(12).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+					selected := settingsPageNames[a.settingsPage]
+					if ui.Select(c.Key("mobile-settings-page"), &selected, settingsPageNames[:]).Grow(1).MinWidth(0).Height(42).Label("设置分类").Changed() {
+						for i, name := range settingsPageNames {
+							if name == selected {
+								a.settingsPage = settingsPage(i)
+							}
+						}
+					}
+					if ui.Button(c.Key("mobile-settings-close"), "关闭").Height(44).Label("关闭设置").Clicked() {
+						a.settingsOpen = false
+					}
+				})
+				ui.Scroll(c.Key(fmt.Sprint("mobile-settings-body-", a.settingsPage))).Grow(1).MinHeight(0).Children(func() { a.settingsBody(c) })
+			})
+			return
+		}
 		// Window theme leaves Background transparent for the native video hole;
 		// restore an opaque background inside the dialog so ui.Select popups do
 		// not render transparent over the rows behind them.
@@ -562,7 +583,11 @@ func (a *app) settingsBody(c *ui.Context) {
 			ui.Box(c).Height(1).Background(pal.hairline)
 		}
 		rows++
-		ui.Row(c).Gap(16).AlignItems(ui.Center).MinHeight(52).Padding(10, 16, 10, 16).Children(func() {
+		settingRow := ui.Row(c).Gap(16).AlignItems(ui.Center).MinHeight(52).Padding(10, 16)
+		if compactUI(c) {
+			settingRow.Column().AlignItems(ui.Stretch).Gap(8)
+		}
+		settingRow.Children(func() {
 			ui.Column(c).Gap(3).Grow(1).Shrink(1).MinWidth(0).Children(func() {
 				ui.Text(c, label).FontSize(14).TextColor(pal.text)
 				if note != "" {

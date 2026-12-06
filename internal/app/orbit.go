@@ -438,6 +438,10 @@ func orbitLayout(w, h float32) []orbitCardRect {
 // orbitView renders the full-canvas Orbital Home (引力场). The dock and the
 // buttons at the top right are chrome's, over it as over every page.
 func (a *app) orbitView(c *ui.Context) {
+	if compactUI(c) {
+		a.mobileOrbitView(c)
+		return
+	}
 	w, h := c.Size()
 	ui.Box(c.Key("orbit-root")).Fill().Children(func() {
 		canvas := ui.Box(c.Key("orbit-canvas")).Fill().DragWindow().HandleInput(a.handleOrbitScroll)
@@ -862,6 +866,9 @@ func (a *app) accountRow(c *ui.Context, tab, label string, icon *ui.SVG, value s
 }
 
 func (a *app) topRight(c *ui.Context) {
+	if compactUI(c) {
+		return
+	}
 	right := float32(18)
 	if bar := c.TitleBar(); bar.Right > 0 {
 		right += bar.Right
@@ -1079,6 +1086,9 @@ func dockRow(c *ui.Context, key string, icon *ui.SVG, label string, on bool, act
 // names as the pointer comes over it. The root shown is marked; pressed
 // again it is refreshed, 引力场 bringing the next ring of covers.
 func (a *app) dock(c *ui.Context, h float32) {
+	if compactUI(c) {
+		return
+	}
 	type dockItem struct {
 		key   string
 		icon  *ui.SVG

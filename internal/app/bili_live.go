@@ -735,7 +735,7 @@ func (a *app) biliLivePlayerView(c *ui.Context, b *biliApp, p *biliPage) {
 		lp.drawerInit = true
 	}
 
-	if a.theater {
+	if a.theater || compactUI(c) {
 		row := ui.Row(c.Key("bili-live-row")).Grow(1).AlignItems(ui.Stretch)
 		row.Children(func() {
 			a.biliLiveStage(c, b, lp, false)

@@ -29,6 +29,7 @@ type streamPlayer struct {
 	bitmap               *ui.Bitmap
 	layer                *media.Layer
 	native               bool
+	mobile               mobileVideo // 手机原生视图及真实异步就绪状态。
 	width, height        int
 	loop, paused, closed bool
 	err                  error
@@ -45,6 +46,16 @@ type streamPlayer struct {
 	diagMoved time.Time
 }
 
+// mobileVideo 是移动后端通过原生视图向现有播放器提供的最小接口。
+type mobileVideo interface {
+	// NativeView 返回供系统宿主挂载的原生画面。
+	NativeView() ui.NativeWebView
+	// NativeSize 返回宿主报告的真实视频尺寸。
+	NativeSize() (int, int)
+	// Ready 返回系统媒体是否已真实就绪。
+	Ready() bool
+}
+
 // diagStall is the shortest stall MYDOUYIN_VIDEO_DIAG logs: a few frames.
 const diagStall = 80 * time.Millisecond
 
@@ -58,6 +69,10 @@ const livePictureTimeout = 5 * time.Second
 var errLivePictureStalled = errors.New("media: live picture stopped advancing for 5 s")
 
 func newStreamPlayer(live *media.Live, loop bool) (*streamPlayer, error) {
+	if view, ok := any(live).(mobileVideo); ok {
+		live.SetLoop(loop)
+		return &streamPlayer{live: live, mobile: view, native: true, loop: loop}, nil
+	}
 	if vp := live.Player(); vp != nil {
 		live.SetLoop(loop) // through live, which a cancel may be closing
 		return &streamPlayer{live: live, engine: vp, loop: loop}, nil
@@ -72,6 +87,11 @@ func newStreamPlayer(live *media.Live, loop bool) (*streamPlayer, error) {
 // newNativePlayer is for media.OpenNative: AVPlayerLayer draws the first
 // picture itself, so only wait until the item can play.
 func newNativePlayer(live *media.Live, loop bool) (*streamPlayer, error) {
+	// 手机在视图挂载后才准备媒体，不能在后台等待 Ready 阻塞首次展示。
+	if view, ok := any(live).(mobileVideo); ok {
+		live.SetLoop(loop)
+		return &streamPlayer{live: live, mobile: view, native: true, loop: loop}, nil
+	}
 	w, h, err := live.WaitReady()
 	if err != nil {
 		return nil, err
@@ -114,6 +134,9 @@ func (p *streamPlayer) Close() {
 }
 
 func (p *streamPlayer) enableNative() {
+	if p.mobile != nil {
+		return
+	}
 	if !p.native || p.layer != nil || p.closed {
 		return
 	}
@@ -148,6 +171,14 @@ func (p *streamPlayer) update() {
 	}
 	if p.engine != nil {
 		p.syncEngine()
+		return
+	}
+	if p.mobile != nil {
+		p.width, p.height = p.mobile.NativeSize()
+		_, err := p.live.Frame()
+		if err != nil && err != io.EOF {
+			p.err = err
+		}
 		return
 	}
 	now := time.Now()
@@ -271,6 +302,13 @@ func (p *streamPlayer) syncEngine() {
 
 func video(c *ui.Context, p videoPlayer) ui.Element {
 	if s, ok := p.(*streamPlayer); ok {
+		if s.mobile != nil {
+			s.update()
+			if !s.closed {
+				return mobileVideoView(c, s.mobile.NativeView())
+			}
+			return ui.Box(c)
+		}
 		if s.engine != nil {
 			s.syncEngine()
 			element := ui.Video(c, s.engine)
