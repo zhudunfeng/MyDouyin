@@ -115,6 +115,9 @@ jobs:
       - name: 准备 Android SDK 命令行工具
         if: matrix.target == 'android'
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          # 覆盖 action 默认包列表，避免请求 SDK 仓库已移除的旧版 tools 包。
+          packages: platform-tools
 
       - name: 安装固定版本 Android 编译工具
         if: matrix.target == 'android'
