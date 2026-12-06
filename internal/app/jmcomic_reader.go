@@ -342,7 +342,7 @@ func (a *app) jmReaderLoad(h *jmApp, r *jmReaderState, page int, p *jmReaderPage
 }
 
 // jmContinuousView 按页虚拟渲染，只有实际可见的就绪页会写入续读位置。
-func (a *app) jmContinuousView(c *ui.Context, h *jmApp, width float32) {
+func (a *app) jmContinuousView(c *ui.Context, h *jmApp, width, viewportWidth float32) {
 	if h.reader == nil {
 		a.jmStartContinuous(h)
 	}
@@ -350,7 +350,7 @@ func (a *app) jmContinuousView(c *ui.Context, h *jmApp, width float32) {
 	if r == nil {
 		return
 	}
-	w, winH := c.Size()
+	_, winH := c.Size()
 	if r.width != 0 && r.width != width && r.jump == 0 {
 		r.jump, r.jumpIssued = h.imagePage, false
 	}
@@ -379,7 +379,8 @@ func (a *app) jmContinuousView(c *ui.Context, h *jmApp, width float32) {
 	}
 	ui.List(c.Key("jm-continuous-list"), &r.list, len(h.photo.Images)+1, func(row int) {
 		if row == len(h.photo.Images) {
-			ui.Column(c).Height(max(160, winH-250)).Padding(24).AlignItems(ui.Center).Children(func() {
+			// 尾部至少留出一屏空间，使最后一张短页也能按页首定位，不依赖顶部控件高度。
+			ui.Column(c).Height(winH).Padding(24).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "本章已读完").FontSize(15).TextColor(pal.muted)
 				if jmHasChapter(h, 1) && ui.Button(c, "阅读下一章").Clicked() {
 					a.jmStepChapter(1)
@@ -416,5 +417,5 @@ func (a *app) jmContinuousView(c *ui.Context, h *jmApp, width float32) {
 				}
 			})
 		})
-	}).Grow(1).RowWidth(max(w-contentLeft, width+48)).Label("连续漫画正文")
+	}).Grow(1).RowWidth(max(viewportWidth, width+48)).Label("连续漫画正文")
 }

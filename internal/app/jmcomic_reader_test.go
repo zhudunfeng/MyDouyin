@@ -446,3 +446,57 @@ func TestJMComicReaderModes(t *testing.T) {
 		t.Fatal("切回单页未保留当前页")
 	}
 }
+
+// TestJMComicReaderToolbarRight 验证阅读操作区位于正文右侧并按纵向顺序排列。
+func TestJMComicReaderToolbarRight(t *testing.T) {
+	for _, size := range [][2]int{{1920, 1050}, {1100, 760}, {700, 600}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			a, _, _ := jmLongReader(t)
+			tt := newTesterSized(a, size[0], size[1])
+			tt.Frame()
+			toolbar, ok := tt.Access("单页阅读")
+			if !ok {
+				t.Fatal("阅读工具栏缺少单页阅读按钮")
+			}
+			body, ok := tt.Access("漫画正文")
+			if !ok || toolbar.Bounds.X < body.Bounds.X+body.Bounds.W {
+				t.Fatalf("阅读工具栏遮挡正文或未处于右侧: toolbar=%+v image=%+v", toolbar.Bounds, body.Bounds)
+			}
+			continuous, ok := tt.Access("连续阅读")
+			if !ok || continuous.Bounds.Y <= toolbar.Bounds.Y || continuous.Bounds.X != toolbar.Bounds.X {
+				t.Fatalf("阅读模式按钮没有纵向排列: single=%+v continuous=%+v", toolbar.Bounds, continuous.Bounds)
+			}
+			prevChapter, ok := tt.Access("上一章")
+			if !ok || prevChapter.Bounds.Y <= continuous.Bounds.Y {
+				t.Fatalf("章节控制没有接在模式控制下方: continuous=%+v prevChapter=%+v", continuous.Bounds, prevChapter.Bounds)
+			}
+			jmScreenshot(t, tt, fmt.Sprintf("jmcomic-sidebar-single-%d.png", size[0]))
+			if err := tt.Click("连续阅读"); err != nil {
+				t.Fatal(err)
+			}
+			jmReaderWait(t, a, tt, func() bool { return a.jm.reader != nil && a.jm.reader.jump == 0 && a.jm.bitmap != nil })
+			if body, ok = tt.Access("漫画正文 第1页"); !ok || toolbar.Bounds.X < body.Bounds.X+body.Bounds.W {
+				t.Fatalf("连续正文未预留右侧栏: toolbar=%+v image=%+v", toolbar.Bounds, body.Bounds)
+			}
+			jmScreenshot(t, tt, fmt.Sprintf("jmcomic-sidebar-continuous-%d.png", size[0]))
+			// 短窗口独立滚动操作栏，正文页码不随侧栏滚动改变。
+			tt.Scroll(toolbar.Bounds.X+20, toolbar.Bounds.Y+100, 0, 800)
+			tt.Frame()
+			if a.jm.imagePage != 1 {
+				t.Fatal("右侧工具栏滚动改变了正文页码")
+			}
+			jmClickJump(t, tt, 12)
+			jmReaderWait(t, a, tt, func() bool { return a.jm.imagePage == 12 && a.jm.reader.jump == 0 && a.jm.bitmap != nil })
+			tt.Scroll(toolbar.Bounds.X+20, toolbar.Bounds.Y+100, 0, -800)
+			tt.Frame()
+			if err := tt.Click("放大正文"); err != nil {
+				t.Fatal(err)
+			}
+			jmReaderWait(t, a, tt, func() bool { return a.jm.reader.jump == 0 && a.jm.bitmap != nil })
+			body, ok = tt.Access("漫画正文 第12页")
+			if !ok || toolbar.Bounds.X < body.Bounds.X+body.Bounds.W {
+				t.Fatalf("放大正文遮挡右侧工具栏: toolbar=%+v image=%+v", toolbar.Bounds, body.Bounds)
+			}
+		})
+	}
+}

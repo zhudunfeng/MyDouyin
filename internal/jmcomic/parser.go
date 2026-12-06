@@ -319,7 +319,22 @@ func resultCard(link *html.Node, search bool) bool {
 	return false
 }
 
-// parseAlbum 解析作品身份、作者与有序章节。
+// albumCover 只接受上游媒体路径中归属于当前作品的封面。
+func albumCover(base *url.URL, raw, id string) string {
+	resolved := absolute(base, raw)
+	u, err := url.Parse(resolved)
+	if err != nil || resolved == "" {
+		return ""
+	}
+	// 上游格式为作品编号加可选尺寸后缀，避免推荐图、站点分享图和占位图串入书架。
+	pattern := `^/media/albums/` + regexp.QuoteMeta(id) + `(?:_[0-9]+x[0-9]+)?\.jpg$`
+	if !regexp.MustCompile(pattern).MatchString(u.Path) {
+		return ""
+	}
+	return resolved
+}
+
+// parseAlbum 解析作品身份、封面、作者与有序章节。
 func parseAlbum(b []byte, base *url.URL, expected string) (Album, error) {
 	n, b, err := document(b)
 	if err != nil {
@@ -327,6 +342,7 @@ func parseAlbum(b []byte, base *url.URL, expected string) (Album, error) {
 	}
 	a := Album{ID: expected}
 	seen := map[string]bool{}
+	metaCover := ""
 	if m := regexp.MustCompile(`(?:：|:)\s*JM([0-9]+)`).FindSubmatch(b); len(m) > 1 {
 		a.ID = string(m[1])
 	}
@@ -343,10 +359,21 @@ func parseAlbum(b []byte, base *url.URL, expected string) (Album, error) {
 		if attr(v, "id") == "book-name" {
 			a.Title = nodeText(v)
 		}
+		if v.Data == "img" && a.Cover == "" {
+			// 逐个核对候选归属，懒加载占位属性无效时继续尝试真实图片地址。
+			for _, key := range []string{"data-original", "data-src", "src"} {
+				if cover := albumCover(base, attr(v, key), a.ID); cover != "" {
+					a.Cover = cover
+					break
+				}
+			}
+		}
 		if v.Data == "meta" {
 			switch attr(v, "property") {
 			case "og:image":
-				a.Cover = absolute(base, attr(v, "content"))
+				if metaCover == "" {
+					metaCover = albumCover(base, attr(v, "content"), a.ID)
+				}
 			case "og:description":
 				a.Description = attr(v, "content")
 			}
@@ -384,6 +411,10 @@ func parseAlbum(b []byte, base *url.URL, expected string) (Album, error) {
 	})
 	if a.Title == "" || !validID(a.ID) {
 		return Album{}, failure("JM_ALBUM_PARSE", "未能识别漫画详情，请检查访问地址或重试")
+	}
+	// 元数据只在页面没有有效主图时兜底，不受节点出现顺序影响。
+	if a.Cover == "" {
+		a.Cover = metaCover
 	}
 	if len(a.Chapters) == 0 {
 		a.Chapters = []Chapter{{ID: a.ID, Title: "第1话", Number: 1}}
