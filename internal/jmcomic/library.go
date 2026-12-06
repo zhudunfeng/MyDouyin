@@ -138,6 +138,31 @@ func (l *Library) SetFavorite(a Album, favorite bool) error {
 	return nil
 }
 
+// UpdateAlbum 刷新已有作品元数据，保留收藏状态、阅读位置和阅读时间。
+func (l *Library) UpdateAlbum(a Album) error {
+	if !validID(a.ID) {
+		return failure("JM_LIBRARY_UPDATE_ALBUM", "无法更新无效作品编号的书架信息")
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.entries[a.ID]
+	if !ok {
+		return nil
+	}
+	// 详情暂时缺图时保留既有封面，不能用空值擦除列表中取得的封面。
+	if a.Cover == "" {
+		a.Cover = e.Album.Cover
+	}
+	e.Album = cloneAlbum(a)
+	next := maps.Clone(l.entries)
+	next[a.ID] = e
+	if err := l.save(next); err != nil {
+		return err
+	}
+	log.Printf("JMComic：作品 %s 书架信息已更新，收藏和阅读位置已保留", a.ID)
+	return nil
+}
+
 // SetProgress 保存合法续读位置并保留该作品的收藏状态。
 func (l *Library) SetProgress(a Album, p Progress) error {
 	if !validID(a.ID) || !validID(p.ChapterID) || p.Page < 1 {

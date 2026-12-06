@@ -191,8 +191,19 @@ func (a *app) jmDetailView(c *ui.Context, h *jmApp) {
 	}
 	ui.Scroll(c.Key("jm-detail-scroll")).Grow(1).Children(func() {
 		ui.Column(c.Key("jm-detail")).Padding(16, 24, 32, 24).Gap(14).Children(func() {
-			ui.Text(c, h.album.Title).FontSize(24).FontWeight(700).TextColor(pal.text)
-			ui.Text(c, "JM"+h.album.ID+"  "+strings.Join(h.album.Authors, " / ")).FontSize(13).TextColor(pal.muted)
+			ui.Row(c.Key("jm-detail-header")).Gap(18).AlignItems(ui.Start).Children(func() {
+				ui.Box(c.Key("jm-detail-cover")).Width(144).Height(192).Radius(8).Clip().Background(pal.press).Center().Children(func() {
+					if bmp := h.covers.get(h.album.Cover); bmp != nil {
+						ui.Image(c, bmp).Fill().Fit(ui.Cover).Label("漫画封面")
+					} else {
+						ui.Icon(c, iconGrid).Size(30, 30).TextColor(pal.faint)
+					}
+				})
+				ui.Column(c.Key("jm-detail-summary")).Grow(1).Shrink(1).MinWidth(0).Gap(10).Children(func() {
+					ui.Text(c, h.album.Title).FontSize(24).FontWeight(700).TextColor(pal.text)
+					ui.Text(c, "JM"+h.album.ID+"  "+strings.Join(h.album.Authors, " / ")).FontSize(13).TextColor(pal.muted)
+				})
+			})
 			ui.Row(c.Key("jm-detail-actions")).Gap(10).Children(func() {
 				a.jmFavoriteButton(c, h)
 				if ui.Button(c.Key("jm-download-album"), "下载整本").Label("下载整本漫画").Disabled(a.jmDownloadActive() || len(h.album.Chapters) == 0).Clicked() {
